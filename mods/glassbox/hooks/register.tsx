@@ -33,7 +33,7 @@ import { keepWarm } from './keepwarm'
 import { statsOf, statsText } from './stats'
 import { record } from './touched'
 import { lastDone, registerTurns, seenNow, startTurns, toolDone, turns } from './turns-state'
-import { fit, len, redraw } from './ui'
+import { fit, len, redraw, safeTree } from './ui'
 import type { Els, Line } from './ui'
 import { join } from './vendor/filetree'
 import { fileLines, filesInfo, touchedInfo, touchedLines } from './view-files'
@@ -337,6 +337,8 @@ export const register: Register = (on, options) => {
     return {}
   })
 
+  // Ogni albero che il pannello restituisce passa da safeTree: un testo da fuori
+  // con un carattere di controllo non lo svuota.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     const el: Els = $.ui.resolve(e)
@@ -352,7 +354,7 @@ export const register: Register = (on, options) => {
     // Un testo o un prompt di VOX e SYNTH in modifica prende il posto di tutte le sezioni.
     if (vox.edit) {
       const color = (vox.edit.what === 'text' ? vox.edit.target : vox.edit.kind) === 'sintesi' ? SYNTH_COLOR : VOX_COLOR
-      return <Box flexDirection="column">{voxEditLines(el, width, bodyRows, vox.edit, color, voxAct)}</Box>
+      return safeTree(<Box flexDirection="column">{voxEditLines(el, width, bodyRows, vox.edit, color, voxAct)}</Box>)
     }
 
     // Il menù delle sezioni prende il posto del pannello.
@@ -368,7 +370,7 @@ export const register: Register = (on, options) => {
         isMenuOpen = false
         redraw($)
       }
-      return <Box flexDirection="column">{menuLines(el, width, items, toggle, back)}</Box>
+      return safeTree(<Box flexDirection="column">{menuLines(el, width, items, toggle, back)}</Box>)
     }
 
     const fileRows = visibleRows()
@@ -421,7 +423,7 @@ export const register: Register = (on, options) => {
       contextAt = layout
       doc.offset = clamp(doc.offset, layout.maxTop)
       doc.left = clamp(doc.left, layout.maxLeft)
-      return (
+      return safeTree(
         <Box flexDirection="column">
           {contextLines(el, width, layout, INPUT_RAIL, {
             back: () => {
@@ -471,7 +473,7 @@ export const register: Register = (on, options) => {
         preview.wrap = !preview.wrap
         redraw($)
       }
-      return <Box flexDirection="column">{previewLines(el, width, layout, FILES_COLOR, { back, showInTree, slide, toggleWrap })}</Box>
+      return safeTree(<Box flexDirection="column">{previewLines(el, width, layout, FILES_COLOR, { back, showInTree, slide, toggleWrap })}</Box>)
     }
 
     const content: Record<SectionId, () => Line[]> = {
@@ -797,6 +799,6 @@ export const register: Register = (on, options) => {
     }
     spans = nextSpans
 
-    return <Box flexDirection="column">{out}</Box>
+    return safeTree(<Box flexDirection="column">{out}</Box>)
   })
 }

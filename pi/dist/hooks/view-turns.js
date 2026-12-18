@@ -3,7 +3,7 @@ import { partAt, partOf, sentMessages } from './context';
 import { recordInfo } from './record';
 import { TABS, statsOf } from './stats';
 import { seenNow, turns } from './turns-state';
-import { cell, fit, len, wrapText } from './ui';
+import { cell, fit, len, oneLine, wrapText } from './ui';
 import { barCells, contextAfter, fmtTokens, gist, inputStack } from './vendor/turns';
 const INK = '#f3eeff';
 const STYLE = {
@@ -251,7 +251,7 @@ export function turnLines(width, act) {
     for (const t of l.turns) {
         if (t.step === 0 || t.prompt !== prompt) {
             prompt = t.prompt;
-            const text = fit(`❯ ${t.prompt ? t.prompt.replace(/\s+/g, ' ') : '(continuation)'}`, width);
+            const text = fit(`❯ ${t.prompt ? oneLine(t.prompt) : '(continuation)'}`, width);
             lines.push(el => (h(el.Text, { color: INPUT_RAIL, bold: true }, text)));
         }
         const isOpen = turns.expanded.has(t.n);

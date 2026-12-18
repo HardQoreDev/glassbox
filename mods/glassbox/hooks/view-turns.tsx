@@ -11,7 +11,7 @@ import { recordInfo } from './record'
 import { TABS, statsOf } from './stats'
 import type { Heavy, Level, Share, Slice, Stat, Tab, Tip } from './stats'
 import { seenNow, turns } from './turns-state'
-import { cell, fit, len, wrapText } from './ui'
+import { cell, fit, len, oneLine, wrapText } from './ui'
 import type { Line } from './ui'
 import { barCells, contextAfter, fmtTokens, gist, inputStack } from './vendor/turns'
 import type { Block, BlockKind, Turn } from './vendor/turns'
@@ -340,7 +340,7 @@ export function turnLines(width: number, act: TurnActions): Line[] {
   for (const t of l.turns) {
     if (t.step === 0 || t.prompt !== prompt) {
       prompt = t.prompt
-      const text = fit(`❯ ${t.prompt ? t.prompt.replace(/\s+/g, ' ') : '(continuation)'}`, width)
+      const text = fit(`❯ ${t.prompt ? oneLine(t.prompt) : '(continuation)'}`, width)
       lines.push(el => (
         <el.Text color={INPUT_RAIL} bold>
           {text}
