@@ -1,5 +1,5 @@
 import { h, Fragment } from '../../src/jsx.ts'
-import { len } from './ui';
+import { fit, len } from './ui';
 const LOGO = ['█▀▀ █   ▄▀█ █▀ █▀ █▄▄ █▀█ ▀▄▀', '█▄█ █▄▄ █▀█ ▄█ ▄█ █▄█ █▄█ █ █'];
 const MOTTO = 'see inside the agent';
 // Verde acqua, azzurro, viola.
@@ -30,19 +30,35 @@ const gradient = (el, text, light) => {
 const MENU = '≡ sections';
 /**
  * Le righe del titolo, l'ultima a staccarlo dalle sezioni: con `onMenu` porta
- * a destra, se ci sta, il pulsante che apre il menù delle sezioni.
+ * a destra, se ci sta, il pulsante che apre il menù delle sezioni; con `badge`
+ * a sinistra, tagliato dove serve, un pulsante che dice uno stato (il gruppo).
  */
-export function titleLines(el, width, version, onMenu) {
+export function titleLines(el, width, version, onMenu, badge) {
     const tag = version ? `v${version}` : '';
     const logoW = len(LEFT) + len(LOGO[0]);
     const row = (key, left, leftW, right, italic) => (h(el.Box, { key: key, flexDirection: "row", height: 1, overflow: "hidden" },
         h(el.Text, null, LEFT),
         left,
         right && width - leftW - len(right) >= 2 ? (h(el.Text, { dimColor: true, italic: italic }, `${' '.repeat(width - leftW - len(right))}${right}`)) : (h(el.Text, null, " "))));
-    const blank = onMenu && width - len(MENU) >= len(LEFT) ? (h(el.Box, { key: "title:gap", flexDirection: "row", height: 1, overflow: "hidden" },
-        h(el.Text, null, ' '.repeat(width - len(MENU))),
-        h(el.Button, { key: "title:menu", plain: true, label: "Sections", onPress: onMenu },
-            h(el.Text, { dimColor: true }, MENU)))) : (h(el.Box, { key: "title:gap", height: 1 },
+    const menu = onMenu && width - len(MENU) >= len(LEFT);
+    // Il pezzo a sinistra prende quello che resta, staccato di due colonne dal menù.
+    const room = Math.max(0, width - len(LEFT) - (menu ? len(MENU) + 2 : 1));
+    const segs = [];
+    let used = 0;
+    for (const s of badge?.segs ?? []) {
+        if (used >= room)
+            break;
+        const text = fit(s.text, room - used);
+        segs.push({ ...s, text });
+        used += len(text);
+    }
+    const left = badge && segs.length ? (h(el.Button, { key: "title:badge", plain: true, label: badge.label, onPress: badge.onPress }, segs.map(s => (h(el.Text, { color: s.color, dimColor: s.dim, bold: s.bold }, s.text))))) : undefined;
+    const blank = menu || left ? (h(el.Box, { key: "title:gap", flexDirection: "row", height: 1, overflow: "hidden" },
+        left ? h(el.Text, null, LEFT) : undefined,
+        left,
+        h(el.Text, null, ' '.repeat(Math.max(1, width - (left ? len(LEFT) + used : 0) - (menu ? len(MENU) : 0)))),
+        menu ? (h(el.Button, { key: "title:menu", plain: true, label: "Sections", onPress: onMenu },
+            h(el.Text, { dimColor: true }, MENU))) : undefined)) : (h(el.Box, { key: "title:gap", height: 1 },
         h(el.Text, null, " ")));
     if (width < logoW + 1) {
         const word = 'G L A S S B O X';

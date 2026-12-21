@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Engine } from 'claude-code/testing'
+import type { On } from 'claude-code'
 
 import { FILES, PANE, TEAM, USER_SETTINGS, fakeEngine, oneTurn, settle, start } from './engine'
 
@@ -36,6 +37,80 @@ describe('TEAM: le sessioni spinte nella repo del gruppo', () => {
     expect(FILES[`${DIR}/share.json`]).toBeUndefined()
     expect(FILES[`${DIR}/harness.json`]).toBeUndefined()
     expect(FILES[`${DIR}/session.json`]).toBeDefined()
+  })
+
+  test('sotto il titolo si vede sempre se si è in un gruppo, e un clic dice il resto', { timeoutMs: 20_000 }, async ($, on) => {
+    const toasts: string[] = []
+    const listen = (o: On) =>
+      o('ui.toast', (_, e) => {
+        toasts.push(e.text ?? '')
+        return { value: undefined } as never
+      })
+    reset('{"joined": false}')
+    fakeEngine(on)
+    listen(on)
+    await start($)
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: '⇪ no team' })).toBeDefined()
+    await ui.press({ key: 'title:badge' })
+    expect(toasts.at(-1)).toBe('Not in a team: no session is shared. /glassbox team join enters one with its key.')
+    await ui.unmount()
+    // In un pannello basso il titolo non c'è: il gruppo passa nella riga di SESSIONS.
+    ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, scroll: { offset: 0, bodyRows: 12 } } })
+    expect(await ui.find({ type: 'Text', text: '⇪ no team' })).toBeDefined()
+    expect(await ui.find({ key: 'title:badge' })).toBeUndefined()
+    await ui.unmount()
+
+    // Nel gruppo: il nome, e se questa sessione ci finisce.
+    TEAM.status = JOINED
+    await $.command.run({ command: 'glassbox', args: 'team', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
+    ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: 'orbit' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: ' · shared' })).toBeDefined()
+    await ui.press({ key: 'title:badge' })
+    expect(toasts.at(-1)).toBe('Team orbit (acme/sessions) as ada: this session is pushed when it ends. More in /glassbox team.')
+    await ui.unmount()
+
+    // Una spinta fallita, più recente dell'ultima riuscita.
+    TEAM.status = JSON.stringify({ ...JSON.parse(JOINED), lastPush: { at: '2000-01-02T00:00:00.000Z', session: 's0', folder: 'f' }, lastError: { at: '2000-01-03T00:00:00.000Z', message: 'HTTP 401: Bad credentials.' } })
+    await $.command.run({ command: 'glassbox', args: 'team', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
+    ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: ' · push failed' })).toBeDefined()
+    await ui.press({ key: 'title:badge' })
+    expect(toasts.at(-1)).toMatch(/^Team orbit \(acme\/sessions\) as ada: the last push failed: HTTP 401/)
+    await ui.unmount()
+  })
+
+  test('il gruppo si rilegge a ogni turno: entrare da un terminale, una spinta fallita', { timeoutMs: 20_000 }, async ($, on) => {
+    reset('{"joined": false}')
+    fakeEngine(on)
+    await start($)
+    const badge = async (text: string) => {
+      const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      const found = await ui.find({ type: 'Text', text })
+      await ui.unmount()
+      return found
+    }
+    expect(await badge('⇪ no team')).toBeDefined()
+    // Entrata da un terminale, senza nessun comando qui: basta un turno.
+    TEAM.status = JOINED
+    await turn($)
+    expect(await badge(' · shared')).toBeDefined()
+    expect(read(`${DIR}/share.json`)?.skip).toBe(false)
+    // La spinta staccata è fallita: lo dice il turno dopo.
+    TEAM.status = JSON.stringify({ ...JSON.parse(JOINED), lastError: { at: '2000-01-03T00:00:00.000Z', message: 'HTTP 401: Bad credentials.' } })
+    await oneTurn($)
+    for (let i = 0; i < 50 && !(await badge(' · push failed')); i++) await settle()
+    expect(await badge(' · push failed')).toBeDefined()
+  })
+
+  test('se share.py non risponde, il pannello dice che il gruppo non si sa', { timeoutMs: 20_000 }, async ($, on) => {
+    reset('non è json')
+    fakeEngine(on)
+    await start($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: '⇪ team unknown' })).toBeDefined()
+    await ui.unmount()
   })
 
   test('nel gruppo: il recupero all’avvio, share.json e harness.json dopo il turno, la spinta alla chiusura', { timeoutMs: 20_000 }, async ($, on) => {
@@ -93,7 +168,7 @@ describe('TEAM: le sessioni spinte nella repo del gruppo', () => {
     expect(status.text).toMatch(/^Team orbit \(acme\/sessions\) as ada/)
     expect(status.text).toMatch(/This session is not shared: excluded by hand\./)
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: '⇪ not shared' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: ' · not shared' })).toBeDefined()
     await ui.unmount()
     // Il turno dopo non la rimette in gioco; share la rimette.
     await turn($)
@@ -110,6 +185,9 @@ describe('TEAM: le sessioni spinte nella repo del gruppo', () => {
     expect(read(`${DIR}/share.json`)?.dataRules).toEqual(['zdr'])
     const status = await $.command.run({ command: 'glassbox', args: 'team', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
     expect(status.text).toMatch(/not shared: the organization's data rules \(zdr\)/)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: ' · not shared' })).toBeDefined()
+    await ui.unmount()
   })
 
   test('invite dà il terminale a share.py, con la repo e il gruppo come sono scritti', { timeoutMs: 20_000 }, async ($, on) => {
@@ -135,7 +213,8 @@ describe('TEAM: le sessioni spinte nella repo del gruppo', () => {
     expect(joined.text).toMatch(/this one started before/)
     // Dopo l'ingresso il pannello mostra il gruppo.
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: '⇪ orbit' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'orbit' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '⇪ no team' })).toBeUndefined()
     await ui.unmount()
   })
 })

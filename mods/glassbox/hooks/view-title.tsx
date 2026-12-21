@@ -4,8 +4,9 @@
 // pannello stretto resta una riga sola.
 import type { RenderElement } from 'claude-code'
 
-import { len } from './ui'
+import { fit, len } from './ui'
 import type { Els } from './ui'
+import type { Seg } from './view-frame'
 
 const LOGO = ['█▀▀ █   ▄▀█ █▀ █▀ █▄▄ █▀█ ▀▄▀', '█▄█ █▄▄ █▀█ ▄█ ▄█ █▄█ █▄█ █ █']
 const MOTTO = 'see inside the agent'
@@ -40,11 +41,15 @@ const gradient = (el: Els, text: string, light: number): RenderElement[] => {
 // Il menù delle sezioni, sotto il motto.
 const MENU = '≡ sections'
 
+/** Il pezzo a sinistra dell'ultima riga del titolo, e cosa fa un clic. */
+export type Badge = { segs: Seg[]; label: string; onPress: () => void }
+
 /**
  * Le righe del titolo, l'ultima a staccarlo dalle sezioni: con `onMenu` porta
- * a destra, se ci sta, il pulsante che apre il menù delle sezioni.
+ * a destra, se ci sta, il pulsante che apre il menù delle sezioni; con `badge`
+ * a sinistra, tagliato dove serve, un pulsante che dice uno stato (il gruppo).
  */
-export function titleLines(el: Els, width: number, version: string, onMenu?: () => void): RenderElement[] {
+export function titleLines(el: Els, width: number, version: string, onMenu?: () => void, badge?: Badge): RenderElement[] {
   const tag = version ? `v${version}` : ''
   const logoW = len(LEFT) + len(LOGO[0]!)
   const row = (key: string, left: RenderElement[], leftW: number, right: string, italic: boolean) => (
@@ -58,13 +63,38 @@ export function titleLines(el: Els, width: number, version: string, onMenu?: () 
       )}
     </el.Box>
   )
+  const menu = onMenu && width - len(MENU) >= len(LEFT)
+  // Il pezzo a sinistra prende quello che resta, staccato di due colonne dal menù.
+  const room = Math.max(0, width - len(LEFT) - (menu ? len(MENU) + 2 : 1))
+  const segs: Seg[] = []
+  let used = 0
+  for (const s of badge?.segs ?? []) {
+    if (used >= room) break
+    const text = fit(s.text, room - used)
+    segs.push({ ...s, text })
+    used += len(text)
+  }
+  const left =
+    badge && segs.length ? (
+      <el.Button key="title:badge" plain label={badge.label} onPress={badge.onPress}>
+        {segs.map(s => (
+          <el.Text color={s.color} dimColor={s.dim} bold={s.bold}>
+            {s.text}
+          </el.Text>
+        ))}
+      </el.Button>
+    ) : undefined
   const blank =
-    onMenu && width - len(MENU) >= len(LEFT) ? (
+    menu || left ? (
       <el.Box key="title:gap" flexDirection="row" height={1} overflow="hidden">
-        <el.Text>{' '.repeat(width - len(MENU))}</el.Text>
-        <el.Button key="title:menu" plain label="Sections" onPress={onMenu}>
-          <el.Text dimColor>{MENU}</el.Text>
-        </el.Button>
+        {left ? <el.Text>{LEFT}</el.Text> : undefined}
+        {left}
+        <el.Text>{' '.repeat(Math.max(1, width - (left ? len(LEFT) + used : 0) - (menu ? len(MENU) : 0)))}</el.Text>
+        {menu ? (
+          <el.Button key="title:menu" plain label="Sections" onPress={onMenu}>
+            <el.Text dimColor>{MENU}</el.Text>
+          </el.Button>
+        ) : undefined}
       </el.Box>
     ) : (
       <el.Box key="title:gap" height={1}>
