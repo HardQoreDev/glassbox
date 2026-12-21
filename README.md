@@ -27,6 +27,33 @@ Claude Code salva già da solo la trascrizione di ogni sessione in `~/.claude/pr
 
 Una sessione ripresa continua nella stessa cartella. Nella tendina, la vista **flow** dice quante richieste sono registrate e quanto pesano su disco. Il registro contiene tutto quello che è passato nel contesto, compresi i file letti, quindi va trattato come le trascrizioni di Claude Code. Si spegne o si sposta dalle opzioni del plugin (`recordSessions`, `sessionsDir`, nel menu `/config` o in `pluginConfigs` delle impostazioni).
 
+#### TEAM: le sessioni del gruppo in una repo condivisa
+
+Un gruppo di persone che lavorano con Claude Code può raccogliere le sessioni di tutti in una repo GitHub privata, per vedere come si lavora con l'agente e migliorare insieme. Quando una sessione si chiude, Glassbox spinge il suo registro, mascherato, e l'harness di chi la usa: versione di Claude Code, sistema, modello, righe di `/config`, impostazioni (permessi, hook, plugin attivi, i nomi delle variabili d'ambiente ma non i valori), strumenti per provenienza (integrati, MCP per server, plugin) e regole sui dati dell'organizzazione. La repo ha la forma di una libreria ICM ([Interpretable Context Methodology](https://github.com/RinDig/icm-architect)): un record per sessione in `members/<persona>/sessions/<AAAA-MM>/<sessione>/`, con `CONTEXT.md` (numeri e stato nel frontmatter), `transcript.md` (la conversazione da leggere), `harness.json` e `raw/` (il registro completo, compresso); un indice generato, `members/_index.md`; e `reviews/`, dove una revisione di un gruppo di sessioni propone una pratica, che entra in `_shared/pratiche.md` quando il team la adotta. Lo scheletro della repo è in [`mods/glassbox/team/`](mods/glassbox/team/AGENTS.md).
+
+Chi gestisce il gruppo crea la repo, **privata**, e un token GitHub fine-grained con il solo permesso *Contents: read and write* su quella repo (anche *Workflows: read and write* se vuoi che la Action rifaccia l'indice a ogni push). Poi, in una sessione di Claude Code nel terminale:
+
+```
+/glassbox team invite <owner>/<repo> <nome del gruppo>
+```
+
+Claude Code passa il terminale a `bin/share.py`, che chiede il token senza mostrarlo, scrive lo scheletro nella repo se è vuota e mostra la chiave del gruppo, `gbx1.…`, finché non premi Invio: né il token né la chiave finiscono nella conversazione. Fuori da Claude Code è lo stesso con `python3 <cartella del plugin>/bin/share.py invite --repo <owner>/<repo> --team <nome>` (`/glassbox team` dice il percorso). **La chiave contiene il token**: chi la ha legge e scrive tutta la repo, quindi la si passa solo a chi entra, e se qualcuno esce dal gruppo si cambia il token e la chiave a tutti. Un token fine-grained scade: da quel giorno ogni spinta fallisce (`⇪ <gruppo> push failed`), e con un token nuovo si rifà la chiave e ognuno rientra con `/glassbox team join`, con lo stesso nome.
+
+Ognuno entra con `/glassbox team join [nome]`: anche qui `share.py` chiede la chiave nel terminale, senza mostrarla, e la tiene in `~/.claude/glassbox/team/config.json`, leggibile solo da te. In pi, `invite` e `join` si fanno da un terminale con `python3 <cartella>/bin/share.py`.
+
+Da lì si condivide ogni sessione **iniziata dopo l'ingresso**, tranne:
+
+- una sessione esclusa a mano: `/glassbox team skip` (`share` la rimette);
+- le sessioni di un progetto escluso: `/glassbox team exclude` nel progetto (`include` lo rimette);
+- le sessioni sotto le regole sui dati di un'organizzazione (ZDR, HIPAA), o quando Claude Code non le sa ancora;
+- tutte, se la repo è diventata pubblica: lì Glassbox non spinge niente.
+
+Alla chiusura un hook ha un secondo e mezzo: Glassbox fa partire `share.py`, che si stacca dalla sessione e lavora da solo. Spinge con l'API Git di GitHub, senza clonare la repo, un commit per sessione, e riprova se qualcun altro ha spinto nel frattempo. All'avvio di ogni sessione recupera quelle rimaste indietro: un crash, una sessione ripresa. In SESSIONS, `⇪ <gruppo>` dice che la sessione si condivide, `⇪ not shared` che è esclusa; `/glassbox team` dice perché, l'ultima spinta e l'ultimo errore. Il log è in `~/.claude/glassbox/team/share.log`.
+
+**Cosa esce.** Il registro è completo: prompt, risposte, ragionamento, ogni risultato degli strumenti (i file letti, l'output dei comandi), il prompt di sistema. Prima di spingere, Glassbox maschera sul tuo computer i segreti riconoscibili dalla forma (token GitHub, Anthropic, OpenAI, AWS, Google, Slack, Stripe, JWT, chiavi private, credenziali negli URL, intestazioni `Authorization`), i valori assegnati a nomi che sanno di segreto (`PASSWORD=`, `api_key:`), e toglie il contenuto dei file che sanno di segreto (`.env`, `*.pem`, `*.key`, `id_rsa`, `credentials`, file con `secret`, `password` o `credenzial` nel nome), anche quando li nomina un comando. Un segreto senza nessuna di queste forme passa, e così i dati dei clienti che sono nei file letti: escludi i progetti che li hanno. Se un segreto entra nella repo, va tolto dalla storia di git, non solo dall'ultimo commit.
+
+**Quanto pesa.** Le firme cifrate del ragionamento non entrano (resta il loro peso), il resto va compresso a blocchi di 250 richieste: un blocco pieno non cambia più, e una sessione ripresa rimanda solo l'ultimo. Compresso, un registro pesa tra un quinto e un terzo di quello che occupa su disco: le sessioni più lunghe misurate, da 5 a 8 mila richieste, fanno 21–23 MB, e per chi usa Claude Code tutto il giorno sono circa 100–150 MB al mese a persona. GitHub regge bene una repo fino a qualche GB: per un gruppo grande conviene una repo per anno.
+
 Quali sezioni mostrare si sceglie da un menù a spunte: `≡ sections` sotto il titolo, oppure `/glassbox sections`. Una sezione tolta sparisce dal pannello con tutto il suo titolo e lascia le righe alle altre (chiuderla dal titolo, invece, la lascia lì ripiegata); la scelta resta salvata per le sessioni dopo.
 
 Si apre con `/glassbox` e si chiude con `/glassbox close`. Nel terminale sta a destra con il layout a schermo intero (`/tui fullscreen`) e almeno 110 colonne; altrimenti compare sopra il prompt. Dettagli in [`mods/glassbox/README.md`](mods/glassbox/README.md).
@@ -125,6 +152,7 @@ claude --plugin-dir mods/glassbox      # una sessione con il mod caricato dalla 
 claude plugin validate mods/glassbox   # quello che Claude Code rifiuterebbe
 claude plugin test mods/glassbox       # i test in mods/glassbox/tests
 python3 -I mods/glassbox/tests/sessions_helper_test.py   # il test di bin/sessions.py
+python3 -I mods/glassbox/tests/share_helper_test.py      # il test di bin/share.py, con un GitHub finto in locale
 pi/build.sh && pi/test.sh               # Glassbox in pi: ricompila pi/dist e lo prova con un modello finto
 ```
 
@@ -134,7 +162,7 @@ Prima di aprire una pull request: `claude plugin validate` e `claude plugin test
 
 ## Codice di terze parti
 
-`glassbox` contiene codice ripreso da [filetree](https://github.com/data-goblin/claude-code-filetree) e da [turn-inspector](https://github.com/davila7/claude-code-templates), entrambi con licenza MIT: dettagli in [`mods/glassbox/THIRD-PARTY.md`](mods/glassbox/THIRD-PARTY.md).
+`glassbox` contiene codice ripreso da [filetree](https://github.com/data-goblin/claude-code-filetree), da [turn-inspector](https://github.com/davila7/claude-code-templates) e da [icm-architect](https://github.com/RinDig/icm-architect), tutti con licenza MIT: dettagli in [`mods/glassbox/THIRD-PARTY.md`](mods/glassbox/THIRD-PARTY.md).
 
 ## Licenza
 

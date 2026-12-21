@@ -17,6 +17,7 @@ Contributions are welcome: bug reports, ideas and pull requests. Italian or Engl
    claude plugin validate mods/glassbox
    claude plugin test mods/glassbox
    python3 -I mods/glassbox/tests/sessions_helper_test.py
+   python3 -I mods/glassbox/tests/share_helper_test.py
    pi/build.sh && pi/test.sh      # only if you touched mods/glassbox/hooks: commit pi/dist too
    ```
 

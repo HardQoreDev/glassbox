@@ -282,6 +282,7 @@ export default function glassbox(pi: any) {
 
   async function start(): Promise<void> {
     const sm = ctx.sessionManager
+    host.name = 'pi'
     host.resume = (id: string) => `pi --session ${id}`
     host.hidden = ['hooks']
     // La versione di Glassbox in pi è quella del pacchetto (package.json), non quella del mod di Claude Code.

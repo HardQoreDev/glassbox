@@ -30,6 +30,7 @@ import type { Session } from './sessions'
 import { contestedPaths, refreshGuard } from './guard'
 import { host } from './host'
 import { keepWarm } from './keepwarm'
+import { startShare, teamCommand, teamInfo } from './share'
 import { statsOf, statsText } from './stats'
 import { record } from './touched'
 import { lastDone, registerTurns, seenNow, startTurns, toolDone, turns } from './turns-state'
@@ -249,8 +250,8 @@ export const register: Register = (on, options) => {
     await $.command
       .register({
         name: COMMAND,
-        description: 'Opens Glassbox on the right: hooks, git, files, what goes into the context and the open sessions (close, sections)',
-        argumentHint: '[close|sections]',
+        description: 'Opens Glassbox on the right: hooks, git, files, what goes into the context and the open sessions (close, sections, team)',
+        argumentHint: '[close|sections|team]',
       })
       .catch(err => $.ui.log(`glassbox: /${COMMAND} not registered: ${err}`))
     // La sessione parte subito; il pannello si riempie quando git ha risposto.
@@ -267,12 +268,18 @@ export const register: Register = (on, options) => {
     $.ui.status(undefined)
     void refreshSessionsView($)
     $.clock.every(SESSIONS_EVERY_MS, () => void refreshSessionsView($))
+    // Il gruppo con cui si condividono le sessioni, e quelle rimaste da spingere.
+    void startShare($)
 
     return started
   })
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
+    // Il gruppo con cui si condividono le sessioni: non apre il pannello. Le parole
+    // dopo `team` restano come sono scritte: una repo e un gruppo hanno le maiuscole.
+    const words = e.args.trim().split(/\s+/)
+    if (words[0]?.toLowerCase() === 'team') return { text: await teamCommand($, words.slice(1)) }
     if (arg === 'close') {
       await stopVox($).catch(() => undefined)
       await $.ui.close({ id: PANE }).catch(() => undefined)
@@ -565,7 +572,7 @@ export const register: Register = (on, options) => {
       graph: () => (graphView === 'tags' ? tagsInfo() : graphInfo()),
       files: () => (filesView === 'tree' ? filesInfo() : filesView === 'guard' ? guardInfo() : touchedInfo()),
       turns: turnsInfo,
-      sessions: () => sessionsInfo(now),
+      sessions: () => [...sessionsInfo(now), ...teamInfo()],
       vox: () => voxInfo(now),
       synth: synthInfo,
     }

@@ -46,8 +46,10 @@ export const setRecordVersion = (version) => {
 export function recordInfo() {
     if (!rec.isOn || !rec.meta)
         return undefined;
-    return { dir: rec.dir, requests: rec.meta.requests, bytes: rec.meta.bytes };
+    return { dir: rec.dir, requests: rec.meta.requests, bytes: rec.meta.bytes, startedAt: rec.meta.startedAt };
 }
+/** La versione di Glassbox che scrive il registro. */
+export const recordVersion = () => rec.version;
 export const isRecording = () => rec.isOn;
 /** Il numero nel registro della richiesta #n di CONTEXT. */
 export const recordedAs = (n) => rec.byN.get(n);
@@ -65,7 +67,8 @@ const digest = (s) => {
     }
     return `${s.length}:${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
 };
-async function rootOf($) {
+/** La cartella dei registri: quella delle opzioni, o sotto la configurazione. */
+export async function rootOf($) {
     const home = ((await $.env.get('HOME').catch(() => undefined)) ?? '').replace(/\/$/, '');
     if (rec.root)
         return rec.root.replace(/^~(?=\/|$)/, home).replace(/\/$/, '');
@@ -90,6 +93,13 @@ const fresh = (sessionId, project, now) => ({
     compactions: 0,
     analyses: [],
 });
+/** La cartella del registro di una sessione, anche prima che ci sia scritto qualcosa. */
+export async function recordDir($, sessionId) {
+    if (rec.meta && rec.sessionId === sessionId)
+        return rec.dir;
+    const project = await $.session.root().catch(() => $.session.cwd());
+    return `${await rootOf($)}/${projectSlug(project)}/${sessionId}`;
+}
 // La cartella della sessione: nuova, o quella di prima per una sessione ripresa.
 async function openSession($, sessionId) {
     const project = await $.session.root().catch(() => $.session.cwd());
