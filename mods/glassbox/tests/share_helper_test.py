@@ -65,9 +65,9 @@ class FakeGitHub:
         self.trees[sha] = entries
         return sha
 
-    def _commit(self, tree, parents, message):
+    def _commit(self, tree, parents, message, author=None):
         sha = hashlib.sha1(json.dumps([tree, parents, message, len(self.commits)]).encode()).hexdigest()
-        self.commits[sha] = {"tree": tree, "parents": parents, "message": message}
+        self.commits[sha] = {"tree": tree, "parents": parents, "message": message, "author": author}
         return sha
 
     def other_push(self):
@@ -103,7 +103,7 @@ class FakeGitHub:
                 entries[e["path"]] = e["sha"]
             return 201, {"sha": self._tree(entries)}
         if method == "POST" and path == "/git/commits":
-            return 201, {"sha": self._commit(body["tree"], body["parents"], body["message"])}
+            return 201, {"sha": self._commit(body["tree"], body["parents"], body["message"], body.get("author"))}
         if method == "PATCH" and path == "/git/refs/heads/main":
             if self.race:
                 self.race -= 1
@@ -119,7 +119,7 @@ class FakeGitHub:
             self.blobs[blob_sha(data)] = data
             entries = self.files()
             entries[path[len("/contents/") :]] = blob_sha(data)
-            self.head = self._commit(self._tree(entries), [self.head] if self.head else [], body["message"])
+            self.head = self._commit(self._tree(entries), [self.head] if self.head else [], body["message"], body.get("author"))
             return 201, {}
         if method == "GET" and path.startswith("/contents/"):
             rel = path[len("/contents/") :].split("?")[0]
@@ -346,6 +346,7 @@ def main():
         cfg_path = os.path.join(env["GLASSBOX_TEAM_HOME"], "config.json")
         check(oct(os.stat(cfg_path).st_mode & 0o777) == "0o600", "the config is private")
         check("members/ada/member.md" in fake.files(), "the member card is pushed")
+        check(fake.commits[fake.head]["author"] == {"name": "ada", "email": "ada@glassbox.invalid"}, f"the member is the commit's author: {fake.commits[fake.head]['author']}")
         out = run("join", "--handle", "ada", stdin=key + "\n")
         check(out.returncode == 0, "joining again with the same name from the same computer works")
         status = run("status")
@@ -383,6 +384,8 @@ def main():
         ctx = fake.text(f"{folder}/CONTEXT.md").decode()
         check("status: ended" in ctx and "member: ada" in ctx and "requests: 3" in ctx and "prompts: 2" in ctx and "tool_failed: 1" in ctx, f"the record's frontmatter: {ctx[:600]}")
         check("host_version: 2.1.352" in ctx and "platform: wsl" in ctx, "the harness reaches the frontmatter")
+        authors = {(c["author"] or {}).get("name") for c in fake.commits.values() if c["message"].startswith("ada · ")}
+        check(authors == {"ada"}, f"every pushed session has the member as its author: {authors}")
         check("| Bash | 1 | 1 |" in ctx, "the tools table")
         tr = fake.text(f"{folder}/transcript.md").decode()
         check("## ❯ Prompt" in tr and "→ Read .env" in tr and "← Bash npm test · ✗" in tr and "**Claude**\n\nDue test falliscono" in tr, f"the transcript: {tr}")
