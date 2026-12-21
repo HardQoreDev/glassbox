@@ -270,6 +270,21 @@ def main():
         check(tr.turns == 3 and tr.prompts == 2 and text.count("## ⚑ Turno senza prompt") == 1, f"two prompts and a turn the system started: {text}")
         check("⚑ Tool loaded." in text and "## ❯ Prompt" in text.split("procedi")[0].rsplit("←", 1)[-1], f"a system note mid-turn, a prompt beside a tool result: {text}")
 
+        # Dopo una compattazione: il prompt rimasto senza risposta torna e non si
+        # ridisegna; un prompt nuovo uguale a uno di prima ("1") si disegna.
+        answer = [{"kind": "text", "text": "ok"}]
+        tr = share.Transcript()
+        reply = {"role": "assistant", "content": [said("ok")]}
+        tr.add({"step": 0, "keep": 0, "messages": [user(said("2"))], "output": answer})
+        tr.add({"step": 0, "keep": 1, "messages": [reply, user(said("1"))], "output": []})
+        tr.add({"step": 0, "keep": 0, "messages": [user(said("riassunto")), user(said("1\n<system-reminder>altro</system-reminder>"))], "output": answer})
+        tr.add({"step": 0, "keep": 2, "messages": [reply, user(said("2"))], "output": answer})
+        tr.add({"step": 0, "keep": 0, "messages": [user(said("riassunto due")), user(said("2"))], "output": answer})
+        text = tr.text("t", "p", "x")
+        lines = text.split("\n")
+        heads = [lines[i + 3] for i, line in enumerate(lines) if line == "## ❯ Prompt"]
+        check(tr.compactions == 2 and heads == ["2", "1", "2", "2"] and text.count("## ⚑ Turno") == 0, f"compactions: the pending prompt once, a repeated prompt again: {heads} {text}")
+
         # La chiave: va e torna; rotta, si dice.
         key = share.encode_key("orbit", REPO, "main", TOKEN)
         check(key.startswith("gbx1.") and share.decode_key(key[:20] + "\n " + key[20:])["token"] == TOKEN, "the key round-trips, spaces and newlines ignored")

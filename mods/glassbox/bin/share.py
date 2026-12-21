@@ -454,7 +454,9 @@ TAG_RE = re.compile(r"^\s*<([a-z][a-z0-9-]*)>")
 
 
 def text_key(b):
-    return hashlib.sha1(str(b.get("text") or "").encode()).hexdigest()
+    """Il testo che si legge, senza i reminder attaccati: lo stesso prompt rimandato ne porta altri."""
+    text = re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", "", str(b.get("text") or "")).strip()
+    return hashlib.sha1(text.encode()).hexdigest()
 
 
 class Transcript:
@@ -462,10 +464,10 @@ class Transcript:
 
     Ogni messaggio si disegna una volta. Una richiesta porta uguali i primi `keep`
     messaggi della precedente e poi i suoi; quando il contesto viene riscritto in
-    coda (una compattazione, la pulizia dei risultati vecchi, una sessione ripresa)
-    tra i suoi ci sono anche messaggi già visti: un testo che era nella coda
-    sostituita non si ridisegna, una risposta di uno strumento si disegna una volta
-    sola per chiamata.
+    coda (la pulizia dei risultati vecchi, una sessione ripresa) tra i suoi ci sono
+    anche messaggi già visti: un testo che era nella coda sostituita non si
+    ridisegna, una risposta di uno strumento si disegna una volta sola per
+    chiamata. Dopo una compattazione si salta solo il prompt rimasto senza risposta.
     """
 
     def __init__(self):
@@ -477,6 +479,8 @@ class Transcript:
         # Quello che la persona ha scritto: prompt, comandi `!` e `/`. Un turno può
         # partire anche senza, da una notifica o da un promemoria del sistema.
         self.prompts = 0
+        # L'ultimo prompt disegnato: dopo una compattazione torna uguale se non aveva avuto risposta.
+        self.last_prompt = ""
         self.compactions = 0
         self.context = []
         self.results = set()
@@ -540,6 +544,7 @@ class Transcript:
             self.out.append(f"⚑ {one_line(text, 120)}")
         elif text:
             self.prompts += 1
+            self.last_prompt = text_key(b)
             self.out.extend(["", "## ❯ Prompt", f"<sub>{at}</sub>", "", text, ""])
 
     def add(self, r):
@@ -567,6 +572,10 @@ class Transcript:
             # Una compattazione: un riassunto al posto della conversazione. Una
             # sessione ripresa, invece, ricomincia dallo stesso primo messaggio.
             self.compactions += 1
+            # Dopo il riassunto viene il prompt di adesso: è già disegnato solo se la
+            # richiesta prima lo portava e non ha avuto risposta. Un testo uguale più
+            # indietro nella sessione ("1", "sì") è un altro prompt.
+            old = {self.last_prompt: 1} if self.last_prompt and not self.had_output else {}
             first = messages[0]
             summary = sum(len(str(b.get("text") or "")) for b in first.get("content") or [] if isinstance(b, dict) and b.get("type") == "text" and not TAG_RE.match(str(b.get("text") or "")))
             self.out.extend(["", f"## ⟲ Compattazione · riassunto di {size(summary)}", f"<sub>{at}</sub>", ""])
