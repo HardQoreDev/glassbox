@@ -154,11 +154,15 @@ function enqueue($, job) {
     rec.queue = run;
     return run;
 }
-const cleanTitle = (prompt) => prompt
-    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, TITLE_MAX);
+/** Il titolo di una sessione dal suo primo prompt: un comando `/` o `!` si legge come lo si è scritto. */
+export function cleanTitle(prompt) {
+    const text = prompt.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ' ');
+    const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(text);
+    const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
+    const bash = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(text);
+    const shown = name ? `${name[1]} ${args?.[1] ?? ''}` : bash ? `! ${bash[1]}` : text;
+    return shown.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX);
+}
 /** Scrive una richiesta finita con il contesto che ha portato. */
 export function recordRequest($, r, tools) {
     if (!rec.isOn)

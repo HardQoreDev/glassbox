@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { projectSlug, replay } from '../hooks/record'
+import { cleanTitle, projectSlug, replay } from '../hooks/record'
 import type { RequestRecord, SessionRecord } from '../hooks/record'
 
 import { FILES, MESSAGES, fakeEngine, settle, start } from './engine'
@@ -33,6 +33,14 @@ async function turn($: Engine, turnId: string, text: string, count: number) {
 }
 
 describe('il registro delle sessioni', () => {
+  test('il titolo di una sessione partita con un comando si legge come lo si è scritto', () => {
+    const slash = '<command-message>doctor</command-message>\n<command-name>/doctor</command-name>\n<command-args>prompt-audit</command-args>'
+    expect(cleanTitle(slash)).toBe('/doctor prompt-audit')
+    expect(cleanTitle('<command-message>clear</command-message>\n<command-name>/clear</command-name>\n<command-args></command-args>')).toBe('/clear')
+    expect(cleanTitle('<bash-input>ls -la</bash-input>')).toBe('! ls -la')
+    expect(cleanTitle('sistema   il login\n<system-reminder>x</system-reminder>')).toBe('sistema il login')
+  })
+
   test('replay ricostruisce il contesto di ogni richiesta da keep e dai messaggi nuovi', () => {
     const [a, b, c, s, d] = [user('a'), assistant('b'), user('c'), user('riassunto'), assistant('d')]
     const out = replay([

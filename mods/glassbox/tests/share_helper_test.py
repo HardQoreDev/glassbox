@@ -285,6 +285,13 @@ def main():
         heads = [lines[i + 3] for i, line in enumerate(lines) if line == "## ❯ Prompt"]
         check(tr.compactions == 2 and heads == ["2", "1", "2", "2"] and text.count("## ⚑ Turno") == 0, f"compactions: the pending prompt once, a repeated prompt again: {heads} {text}")
 
+        # Il titolo di una sessione partita con un comando, scritto prima della 0.22.1:
+        # si legge come lo si è scritto, anche tagliato a 120 caratteri.
+        slash = "<command-message>doctor</command-message>\n<command-name>/doctor</command-name>\n<command-args>prompt-audit</command-args>"
+        check(share.one_line(share.title_of(slash)) == "/doctor prompt-audit", f"a slash command title: {share.title_of(slash)}")
+        check(share.one_line(share.title_of(slash[:110])) == "/doctor prompt-audit" and share.one_line(share.title_of(slash[:100])) == "/doctor prompt-", f"a cut slash command title: {share.title_of(slash[:110])} {share.title_of(slash[:100])}")
+        check(share.title_of("<bash-input>ls -la</bash-input>") == "! ls -la" and share.title_of("sistema il login") == "sistema il login" and share.title_of(None) == "", "a ! command title, a plain one, none")
+
         # La chiave: va e torna; rotta, si dice.
         key = share.encode_key("orbit", REPO, "main", TOKEN)
         check(key.startswith("gbx1.") and share.decode_key(key[:20] + "\n " + key[20:])["token"] == TOKEN, "the key round-trips, spaces and newlines ignored")

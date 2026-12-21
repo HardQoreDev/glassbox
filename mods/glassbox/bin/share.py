@@ -392,6 +392,17 @@ def listed(folder, sub, ext):
     return [os.path.join(d, n) for n in sorted(os.listdir(d)) if n.endswith(ext)] if os.path.isdir(d) else []
 
 
+def title_of(title):
+    """Un titolo scritto prima della 0.22.1 tiene i tag di un comando `/` o `!`: si legge come lo si è scritto."""
+    text = str(title or "")
+    name = re.search(r"<command-name>([\s\S]*?)</command-name>", text)
+    args = re.search(r"<command-args>([\s\S]*?)(?:</command-args>|</?[a-z-]*$|$)", text)
+    bash = re.search(r"<bash-input>([\s\S]*?)(?:</bash-input>|</?[a-z-]*$|$)", text)
+    if name:
+        return f"{name.group(1)} {args.group(1) if args else ''}"
+    return f"! {bash.group(1)}" if bash else text
+
+
 def one_line(text, width=120):
     text = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(text)))
     text = re.sub(r"\s+", " ", text).strip()
@@ -730,7 +741,7 @@ def export(folder, cfg, masker):
         files[f"{where}/harness.json"] = (json.dumps(harness, ensure_ascii=False, indent=1) + "\n").encode()
 
     project = os.path.basename(str(meta.get("project") or "").rstrip("/"))
-    title = one_line(meta.get("title") or "Sessione senza titolo")
+    title = one_line(title_of(meta.get("title")) or "Sessione senza titolo")
     files[f"{where}/transcript.md"] = tr.text(title, handle, project).encode()
     tools = meta.get("tools") if isinstance(meta.get("tools"), dict) else {}
     tool_rows = sorted(((name, t.get("count", 0), t.get("failed", 0)) for name, t in tools.items() if isinstance(t, dict)), key=lambda x: -int(x[1] or 0))
@@ -1002,7 +1013,7 @@ def push_session(gh, cfg, state, folder, meta):
     if harness is not None and started >= str(state.get("harnessAt") or ""):
         files[f"members/{cfg['handle']}/harness.json"] = files[f"{where}/harness.json"]
     changed = {p: d for p, d in files.items() if known.get(p) != blob_sha(d)}
-    title = one_line(masker.text(meta.get("title") or "sessione"), 60)
+    title = one_line(masker.text(title_of(meta.get("title")) or "sessione"), 60)
     status = "ended" if meta.get("endedAt") else "open"
     project = os.path.basename(str(meta.get("project") or "").rstrip("/"))
     commit_files(gh, cfg["branch"], changed, f"{cfg['handle']} · {project} · {title} ({status})", author_of(cfg["handle"]))
