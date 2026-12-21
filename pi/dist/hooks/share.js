@@ -13,6 +13,10 @@ export const team = {
     harnessFor: '',
     // L'errore che il pannello ha già detto, per non ridirlo.
     told: '',
+    // Perché questa sessione non si condivide ('' se si condivide), riletto a ogni
+    // turno e a ogni comando; e perché lo stato del gruppo non si è potuto leggere.
+    why: undefined,
+    unread: '',
 };
 function helper($) {
     return `${$.plugin.root}/bin/share.py`;
@@ -106,14 +110,29 @@ export async function harnessOf($) {
 }
 /** Rilegge il gruppo da share.py status: mai il token. */
 export async function refreshTeam($) {
-    const out = await maybe(() => py($, ['status']));
+    let out;
     try {
-        team.status = out && out.exitCode === 0 ? JSON.parse(out.stdout) : team.status;
+        out = await py($, ['status']);
     }
-    catch {
+    catch (err) {
+        team.unread = err instanceof Error ? err.message : String(err);
+        return team.status;
+    }
+    try {
+        if (out.exitCode !== 0)
+            throw new Error(out.stderr.trim().split('\n').at(-1) || `share.py status exited ${out.exitCode}`);
+        team.status = JSON.parse(out.stdout);
+        team.unread = '';
+    }
+    catch (err) {
         // un'uscita che non si legge lascia quello che si sapeva
+        team.unread = err instanceof Error ? err.message : String(err);
     }
     return team.status;
+}
+/** Rilegge perché questa sessione non si condividerebbe, per il pannello. */
+export async function refreshWhy($) {
+    team.why = team.status?.joined ? await whyNot($).catch(() => undefined) : undefined;
 }
 /**
  * Scrive accanto al registro della sessione share.json e, la prima volta,
@@ -171,16 +190,53 @@ async function whyNot($) {
         return `the organization's data rules (${rules.join(', ')})`;
     return '';
 }
-/** Il pezzo della riga di SESSIONS che dice del gruppo. */
-export function teamInfo() {
+/** In che gruppo si è, e se questa sessione ci finisce. */
+function teamState() {
     const s = team.status;
-    if (!s?.joined)
-        return [];
-    const failed = s.lastError && (!s.lastPush || s.lastError.at > s.lastPush.at);
+    if (!s)
+        return 'unknown';
+    if (!s.joined)
+        return 'none';
+    if (s.lastError && (!s.lastPush || s.lastError.at > s.lastPush.at))
+        return 'failed';
+    if (team.why || (team.skipped && team.skipped === team.current))
+        return 'not shared';
+    return 'shared';
+}
+/**
+ * Il gruppo in una riga, sotto il titolo del pannello: si vede sempre se si è in
+ * un gruppo, quale, e se questa sessione ci verrà spinta.
+ */
+export function teamBadge() {
+    const state = teamState();
+    if (state === 'unknown')
+        return [{ text: '⇪ team unknown', dim: true }];
+    if (state === 'none')
+        return [{ text: '⇪ no team', dim: true }];
     return [
-        { text: ' · ', dim: true },
-        failed ? { text: `⇪ ${s.team} push failed`, color: 'red' } : team.skipped && team.skipped === team.current ? { text: '⇪ not shared', dim: true } : { text: `⇪ ${s.team}`, color: TEAM_COLOR },
+        { text: '⇪ team ', dim: state !== 'failed', ...(state === 'failed' ? { color: 'red' } : {}) },
+        { text: team.status.team ?? '?', color: TEAM_COLOR, bold: state === 'shared' },
+        state === 'failed' ? { text: ' · push failed', color: 'red' } : { text: ` · ${state}`, dim: true },
     ];
+}
+/** Quello che dice un clic sul gruppo: una riga, il resto è in /glassbox team. */
+export function teamSummary() {
+    const s = team.status;
+    const state = teamState();
+    if (state === 'unknown')
+        return `Glassbox could not read the team status${team.unread ? `: ${team.unread}` : ''}. It runs bin/share.py with python3.`;
+    if (state === 'none')
+        return 'Not in a team: no session is shared. /glassbox team join enters one with its key.';
+    const who = `Team ${s.team} (${s.repo}) as ${s.handle}`;
+    if (state === 'failed')
+        return `${who}: the last push failed: ${s.lastError.message} More in /glassbox team.`;
+    if (state === 'not shared')
+        return `${who}: this session is not shared: ${team.why || 'excluded by hand'}. More in /glassbox team.`;
+    return `${who}: this session is pushed when it ends. More in /glassbox team.`;
+}
+/** Il pezzo della riga di SESSIONS che dice del gruppo, quando il titolo non c'è. */
+export function teamInfo() {
+    return [{ text: ' · ', dim: true }, ...teamBadge()];
 }
 const when = (iso) => (iso ? iso.slice(0, 16).replace('T', ' ') : '');
 /** Lo stato del gruppo in poche righe, per /glassbox team. */
@@ -207,13 +263,19 @@ export async function teamCommand($, words) {
     const project = await $.session.root().catch(() => $.session.cwd());
     const after = async (text) => {
         await refreshTeam($);
+        await refreshWhy($);
         redraw($);
         return text;
     };
     switch (sub) {
         case '':
-        case 'status':
-            return describe($);
+        case 'status': {
+            // describe rilegge il gruppo; il pannello deve dire lo stesso.
+            const text = await describe($);
+            await refreshWhy($);
+            redraw($);
+            return text;
+        }
         case 'join': {
             // La chiave si scrive nel terminale, a share.py: non passa dalla conversazione.
             // In pi il terminale non si presta: lo si fa in un altro.
@@ -269,24 +331,36 @@ export async function startShare($) {
     team.seen = '';
     team.harnessFor = '';
     team.current = await $.session.id().catch(() => '');
+    team.why = undefined;
     const s = await refreshTeam($);
+    await refreshWhy($);
     redraw($);
     // Sessioni cadute, o finite senza che la spinta partisse.
     if (s?.joined)
         await sync($).catch(() => undefined);
 }
-/** Dopo un turno del ciclo principale, con il registro scritto: share.json e harness.json accanto. */
+/**
+ * Dopo un turno del ciclo principale, con il registro scritto: share.json e
+ * harness.json accanto. Lo stato del gruppo si rilegge a ogni turno: si può
+ * entrare o uscire da un terminale, una spinta staccata finisce bene o male, la
+ * data di inizio arriva con il registro.
+ */
 export async function afterTurn($) {
-    if (!team.status?.joined)
-        return;
-    await recordSettled();
-    await writeShare($, await $.session.id()).catch(err => {
-        const message = err instanceof Error ? err.message : String(err);
-        if (team.told === message)
-            return;
-        team.told = message;
-        $.ui.log(`glassbox: team files not written: ${message}`);
-    });
+    const before = teamState();
+    await refreshTeam($);
+    if (team.status?.joined) {
+        await recordSettled();
+        await writeShare($, await $.session.id()).catch(err => {
+            const message = err instanceof Error ? err.message : String(err);
+            if (team.told === message)
+                return;
+            team.told = message;
+            $.ui.log(`glassbox: team files not written: ${message}`);
+        });
+    }
+    await refreshWhy($);
+    if (teamState() !== before)
+        redraw($);
 }
 /** Alla chiusura, con la fine già nel registro: c'è un secondo e mezzo, si fa solo partire share.py, che si stacca. */
 export async function endShare($, sessionId, reason) {

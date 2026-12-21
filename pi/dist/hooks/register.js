@@ -12,7 +12,7 @@ import { EVERY_MS as SESSIONS_EVERY_MS, focusSession, label, refreshSessions, re
 import { contestedPaths, refreshGuard } from './guard';
 import { host } from './host';
 import { keepWarm } from './keepwarm';
-import { startShare, teamCommand, teamInfo } from './share';
+import { startShare, teamBadge, teamCommand, teamInfo, teamSummary } from './share';
 import { statsOf, statsText } from './stats';
 import { record } from './touched';
 import { lastDone, registerTurns, seenNow, startTurns, toolDone, turns } from './turns-state';
@@ -507,7 +507,8 @@ export const register = (on, options) => {
             graph: () => (graphView === 'tags' ? tagsInfo() : graphInfo()),
             files: () => (filesView === 'tree' ? filesInfo() : filesView === 'guard' ? guardInfo() : touchedInfo()),
             turns: turnsInfo,
-            sessions: () => [...sessionsInfo(now), ...teamInfo()],
+            // Il gruppo sta sotto il titolo; quando il titolo non c'è, qui.
+            sessions: () => [...sessionsInfo(now), ...(bodyRows >= TITLE_MIN_ROWS ? [] : teamInfo())],
             vox: () => voxInfo(now),
             synth: synthInfo,
         };
@@ -649,10 +650,11 @@ export const register = (on, options) => {
         const hookRows = lines.hooks ? Math.min(HOOK_ROWS, lines.hooks.length) : 0;
         const shared = sections.filter(s => isOpen[s.id] && s.id !== 'hooks');
         // In cima il titolo, quando il pannello è alto abbastanza.
-        const title = bodyRows >= TITLE_MIN_ROWS ? titleLines(el, width, version, () => {
-            isMenuOpen = true;
-            redraw($);
-        })
+        const title = bodyRows >= TITLE_MIN_ROWS
+            ? titleLines(el, width, version, () => {
+                isMenuOpen = true;
+                redraw($);
+            }, { segs: teamBadge(), label: 'Team', onPress: () => $.ui.toast(teamSummary()) })
             : [];
         const fair = share(Math.max(0, bodyRows - title.length - headerRows - hookRows), shared.length);
         const compactRows = shared.map((s, i) => (COMPACT.has(s.id) ? Math.min(lines[s.id]?.length ?? 0, fair[i] ?? 0) : undefined));
