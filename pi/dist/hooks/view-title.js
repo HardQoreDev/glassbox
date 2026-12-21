@@ -28,12 +28,14 @@ const gradient = (el, text, light) => {
 };
 // Il menù delle sezioni, sotto il motto.
 const MENU = '≡ sections';
+const VIEWS = ['grid', 'list'];
+const VIEWS_W = len(VIEWS.join(' · '));
 /**
  * Le righe del titolo, l'ultima a staccarlo dalle sezioni: con `onMenu` porta
  * a destra, se ci sta, il pulsante che apre il menù delle sezioni; con `badge`
  * a sinistra, tagliato dove serve, un pulsante che dice uno stato (il gruppo).
  */
-export function titleLines(el, width, version, onMenu, badge) {
+export function titleLines(el, width, version, onMenu, badge, views) {
     const tag = version ? `v${version}` : '';
     const logoW = len(LEFT) + len(LOGO[0]);
     const row = (key, left, leftW, right, italic) => (h(el.Box, { key: key, flexDirection: "row", height: 1, overflow: "hidden" },
@@ -41,8 +43,11 @@ export function titleLines(el, width, version, onMenu, badge) {
         left,
         right && width - leftW - len(right) >= 2 ? (h(el.Text, { dimColor: true, italic: italic }, `${' '.repeat(width - leftW - len(right))}${right}`)) : (h(el.Text, null, " "))));
     const menu = onMenu && width - len(MENU) >= len(LEFT);
+    // grid · list sta davanti al menù, se c'è posto per tutti e due.
+    const toggle = views && menu && width - len(MENU) - VIEWS_W - 3 >= len(LEFT);
+    const right = (menu ? len(MENU) : 0) + (toggle ? VIEWS_W + 3 : 0);
     // Il pezzo a sinistra prende quello che resta, staccato di due colonne dal menù.
-    const room = Math.max(0, width - len(LEFT) - (menu ? len(MENU) + 2 : 1));
+    const room = Math.max(0, width - len(LEFT) - (menu ? right + 2 : 1));
     const segs = [];
     let used = 0;
     for (const s of badge?.segs ?? []) {
@@ -56,7 +61,15 @@ export function titleLines(el, width, version, onMenu, badge) {
     const blank = menu || left ? (h(el.Box, { key: "title:gap", flexDirection: "row", height: 1, overflow: "hidden" },
         left ? h(el.Text, null, LEFT) : undefined,
         left,
-        h(el.Text, null, ' '.repeat(Math.max(1, width - (left ? len(LEFT) + used : 0) - (menu ? len(MENU) : 0)))),
+        h(el.Text, null, ' '.repeat(Math.max(1, width - (left ? len(LEFT) + used : 0) - right))),
+        toggle
+            ? VIEWS.flatMap((v, i) => [
+                ...(i ? [h(el.Text, { dimColor: true }, ' · ')] : []),
+                h(el.Button, { key: `title:view-${v}`, plain: true, label: v === 'grid' ? 'Grid view' : 'List view', onPress: () => views.set(v) },
+                    h(el.Text, { color: v === views.current ? views.color : undefined, dimColor: v !== views.current, bold: v === views.current }, v)),
+            ])
+            : undefined,
+        toggle ? h(el.Text, null, '   ') : undefined,
         menu ? (h(el.Button, { key: "title:menu", plain: true, label: "Sections", onPress: onMenu },
             h(el.Text, { dimColor: true }, MENU))) : undefined)) : (h(el.Box, { key: "title:gap", height: 1 },
         h(el.Text, null, " ")));

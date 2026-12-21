@@ -191,7 +191,7 @@ async function whyNot($) {
     return '';
 }
 /** In che gruppo si è, e se questa sessione ci finisce. */
-function teamState() {
+export function teamState() {
     const s = team.status;
     if (!s)
         return 'unknown';
@@ -238,7 +238,7 @@ export function teamSummary() {
 export function teamInfo() {
     return [{ text: ' · ', dim: true }, ...teamBadge()];
 }
-const when = (iso) => (iso ? iso.slice(0, 16).replace('T', ' ') : '');
+export const when = (iso) => (iso ? iso.slice(0, 16).replace('T', ' ') : '');
 /** Lo stato del gruppo in poche righe, per /glassbox team. */
 async function describe($) {
     const s = await refreshTeam($);

@@ -6,13 +6,14 @@ import type { RenderElement } from 'claude-code'
 
 import { fit, len } from './ui'
 import type { Els } from './ui'
+import type { Views } from './view-title'
 
 export type MenuItem = { id: string; title: string; color: string; about: string; isOn: boolean }
 
 const INDENT = '  '
 export const MENU_COLOR = '#5eead4'
 
-export function menuLines(el: Els, width: number, items: MenuItem[], toggle: (id: string) => void, back: () => void): RenderElement[] {
+export function menuLines(el: Els, width: number, items: MenuItem[], toggle: (id: string) => void, back: () => void, views?: Views): RenderElement[] {
   const { Box, Button, Text } = el
   const titleW = Math.max(...items.map(i => len(i.title)))
   const head = '≡ Sections'
@@ -29,6 +30,27 @@ export function menuLines(el: Els, width: number, items: MenuItem[], toggle: (id
         {'▔'.repeat(width)}
       </Text>
     </Box>,
+    // La vista: le finestre in griglia, o le sezioni una sotto l'altra.
+    ...(views
+      ? [
+          <Box key="menu:view" flexDirection="row" height={1} overflow="hidden">
+            <Text>{INDENT}</Text>
+            <Text dimColor>{'view  '}</Text>
+            {(['grid', 'list'] as const).flatMap((v, i) => [
+              ...(i ? [<Text dimColor>{' · '}</Text>] : []),
+              <Button key={`menu-view-${v}`} plain label={v === 'grid' ? 'Grid view' : 'List view'} onPress={() => views.set(v)}>
+                <Text color={v === views.current ? views.color : undefined} dimColor={v !== views.current} bold={v === views.current}>
+                  {v}
+                </Text>
+              </Button>,
+            ])}
+            <Text dimColor>{fit(views.current === 'grid' ? '   windows in a grid' : '   one below the other', Math.max(0, width - 22))}</Text>
+          </Box>,
+          <Box key="menu:view-gap" height={1}>
+            <Text> </Text>
+          </Box>,
+        ]
+      : []),
     ...items.map(item => {
       const mark = item.isOn ? '[x]' : '[ ]'
       const used = len(INDENT) + len(mark) + 1 + titleW + 2

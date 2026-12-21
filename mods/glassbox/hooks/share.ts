@@ -216,10 +216,10 @@ async function whyNot($: EngineInterface): Promise<string> {
   return ''
 }
 
-type TeamState = 'unknown' | 'none' | 'failed' | 'not shared' | 'shared'
+export type TeamState = 'unknown' | 'none' | 'failed' | 'not shared' | 'shared'
 
 /** In che gruppo si è, e se questa sessione ci finisce. */
-function teamState(): TeamState {
+export function teamState(): TeamState {
   const s = team.status
   if (!s) return 'unknown'
   if (!s.joined) return 'none'
@@ -260,7 +260,7 @@ export function teamInfo(): Seg[] {
   return [{ text: ' · ', dim: true }, ...teamBadge()]
 }
 
-const when = (iso?: string) => (iso ? iso.slice(0, 16).replace('T', ' ') : '')
+export const when = (iso?: string) => (iso ? iso.slice(0, 16).replace('T', ' ') : '')
 
 /** Lo stato del gruppo in poche righe, per /glassbox team. */
 async function describe($: EngineInterface): Promise<string> {
