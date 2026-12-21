@@ -833,8 +833,9 @@ class GitHub:
     def tree(self, base, entries):
         return self.call("POST", "/git/trees", {"base_tree": base, "tree": entries})["sha"]
 
-    def commit(self, message, tree, parent):
-        return self.call("POST", "/git/commits", {"message": message, "tree": tree, "parents": [parent]})["sha"]
+    def commit(self, message, tree, parent, author=None):
+        body = {"message": message, "tree": tree, "parents": [parent], **({"author": author} if author else {})}
+        return self.call("POST", "/git/commits", body)["sha"]
 
     def move(self, branch, sha):
         """Sposta il branch al commit; False se qualcuno ha spinto nel frattempo."""
@@ -846,9 +847,10 @@ class GitHub:
                 return False
             raise
 
-    def put(self, path, data, message, branch):
+    def put(self, path, data, message, branch, author=None):
         """Il primo file di una repo vuota: l'API Git non scrive dove non c'è un commit."""
-        self.call("PUT", f"/contents/{path}", {"message": message, "content": base64.b64encode(data).decode(), "branch": branch})
+        body = {"message": message, "content": base64.b64encode(data).decode(), "branch": branch, **({"author": author} if author else {})}
+        self.call("PUT", f"/contents/{path}", body)
 
     def read(self, path, branch):
         try:
@@ -864,7 +866,13 @@ def blob_sha(data):
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def commit_files(gh, branch, files, message):
+def author_of(handle):
+    """L'autore di un commit: la persona del gruppo. Il token è uno per tutti, quindi
+    chi lo ha creato resta il committer; l'indirizzo .invalid non porta a nessun account."""
+    return {"name": handle, "email": f"{handle}@glassbox.invalid"}
+
+
+def commit_files(gh, branch, files, message, author=None):
     """Un commit con questi file sopra l'ultimo del branch, riprovato se qualcuno spinge prima."""
     if not files:
         return None
@@ -872,7 +880,7 @@ def commit_files(gh, branch, files, message):
     if head is None:
         # Il primo file non in .github/: scriverci vuole un permesso in più.
         first = next((p for p in sorted(files) if not p.startswith(".github/")), sorted(files)[0])
-        gh.put(first, files[first], message, branch)
+        gh.put(first, files[first], message, branch, author)
         files = {p: d for p, d in files.items() if p != first}
         if not files:
             return gh.head(branch)
@@ -888,7 +896,7 @@ def commit_files(gh, branch, files, message):
     entries = [{"path": p, "mode": "100644", "type": "blob", "sha": s} for p, s in sorted(shas.items())]
     for attempt in range(RETRIES):
         tree = gh.tree(gh.tree_of(head), entries)
-        commit = gh.commit(message, tree, head)
+        commit = gh.commit(message, tree, head, author)
         if gh.move(branch, commit):
             return commit
         time.sleep(min(8, 0.5 * 2**attempt))
@@ -997,7 +1005,7 @@ def push_session(gh, cfg, state, folder, meta):
     title = one_line(masker.text(meta.get("title") or "sessione"), 60)
     status = "ended" if meta.get("endedAt") else "open"
     project = os.path.basename(str(meta.get("project") or "").rstrip("/"))
-    commit_files(gh, cfg["branch"], changed, f"{cfg['handle']} · {project} · {title} ({status})")
+    commit_files(gh, cfg["branch"], changed, f"{cfg['handle']} · {project} · {title} ({status})", author_of(cfg["handle"]))
     if harness is not None and started >= str(state.get("harnessAt") or ""):
         state["harnessAt"] = started
     state["sessions"][sid] = {
@@ -1171,7 +1179,7 @@ def cmd_join(args):
     cfg = {"format": FORMAT, **data, "handle": handle, "memberId": member_id, "joinedAt": joined, "exclude": before.get("exclude", []) if same else []}
     if card is None:
         body = f"---\ntype: member\nhandle: {handle}\nmember_id: {member_id}\njoined: {joined}\n---\n# {handle}\n\nNel gruppo {data['team']} dal {joined[:10]}. Le sue sessioni sono in [sessions/](sessions/), l'harness dell'ultima in [harness.json](harness.json).\n"
-        commit_files(gh, data["branch"], {f"members/{handle}/member.md": body.encode()}, f"{handle} entra nel gruppo")
+        commit_files(gh, data["branch"], {f"members/{handle}/member.md": body.encode()}, f"{handle} entra nel gruppo", author_of(handle))
     write_private(CONFIG, cfg)
     print(f"Joined {data['team']} ({data['repo']}) as {handle}: sessions started from now on are pushed when they end.")
     return 0
