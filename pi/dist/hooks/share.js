@@ -1,0 +1,295 @@
+import { host } from './host';
+import { isRecording, recordDir, recordInfo, recordSettled, recordVersion, rootOf } from './record';
+import { redraw } from './ui';
+export const TEAM_COLOR = '#7ee0a1';
+export const team = {
+    status: undefined,
+    // La sessione da non condividere: detto a mano, o letto dal suo share.json. Dopo
+    // un /clear la sessione è un'altra e non c'è un session.start: va per id.
+    skipped: '',
+    // La sessione di adesso, l'ultima di cui si è letto share.json, e quella di cui si è scritto harness.json.
+    current: '',
+    seen: '',
+    harnessFor: '',
+    // L'errore che il pannello ha già detto, per non ridirlo.
+    told: '',
+};
+function helper($) {
+    return `${$.plugin.root}/bin/share.py`;
+}
+function py($, args, init = {}) {
+    return $.process.run(['python3', '-I', helper($), ...args], { timeoutMs: 10_000, ...init });
+}
+/** Una chiamata che in un altro agente può mancare: undefined invece di un errore. */
+async function maybe(f) {
+    try {
+        return await f();
+    }
+    catch {
+        return undefined;
+    }
+}
+/** Le regole sui dati sotto cui gira la sessione: null se non si sanno, e allora non si spinge. */
+async function dataRules($) {
+    // pi non sta sotto le regole di un'organizzazione di Claude.
+    if (host.name === 'pi')
+        return [];
+    return (await maybe(() => $.session.info()))?.dataRules ?? null;
+}
+// Le impostazioni che portano una credenziale o la producono: resta che ci sono, non cosa dicono.
+const HIDDEN = ['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper'];
+function cleanSettings(settings) {
+    if (!settings || typeof settings !== 'object')
+        return undefined;
+    const out = { ...settings };
+    const env = out.env;
+    if (env && typeof env === 'object')
+        out.env = Object.fromEntries(Object.keys(env).map(k => [k, '[set]']));
+    for (const key of HIDDEN)
+        if (key in out)
+            out[key] = '[set]';
+    return out;
+}
+/** Con cosa lavora la persona: l'agente, la macchina, il modello, /config, le impostazioni, gli strumenti. */
+export async function harnessOf($) {
+    // Quello che non si è potuto leggere resta scritto, con il perché.
+    const unread = {};
+    const read = async (name, f) => {
+        try {
+            return await f();
+        }
+        catch (err) {
+            unread[name] = err instanceof Error ? err.message : String(err);
+            return undefined;
+        }
+    };
+    const [version, info, machine, model, config, settings, tools] = await Promise.all([
+        read('version', () => $.session.version()),
+        read('info', () => $.session.info()),
+        read('machine', () => $.session.machine()),
+        read('model', () => $.session.model()),
+        read('config', () => $.config.list()),
+        read('settings', () => $.settings.read()),
+        read('tools', () => $.tool.list()),
+    ]);
+    const mcp = {};
+    const byPlugin = {};
+    const builtin = [];
+    let deferred = 0;
+    for (const t of tools ?? []) {
+        if (t.isDeferred)
+            deferred += 1;
+        if (t.name.startsWith('mcp__')) {
+            const server = t.name.split('__')[1] ?? '?';
+            mcp[server] = (mcp[server] ?? 0) + 1;
+        }
+        else if (t.registeredBy && t.registeredBy.plugin !== 'engine')
+            (byPlugin[t.registeredBy.plugin] ??= []).push(t.name);
+        else
+            builtin.push(t.name);
+    }
+    return {
+        format: 'glassbox-harness/1',
+        at: new Date().toISOString(),
+        host: { name: host.name, version: version?.version ?? host.version ?? '', ...(version?.base ? { base: version.base } : {}), ...(version?.builtAt ? { builtAt: version.builtAt } : {}) },
+        glassbox: recordVersion(),
+        ...(info?.platform ? { platform: info.platform } : {}),
+        ...(info ? { isHosted: info.isHosted === true, ...(info.agentType ? { agentType: info.agentType } : {}) } : {}),
+        ...(machine ? { machine } : {}),
+        ...(model ? { model } : {}),
+        ...(config ? { config: config.map(r => ({ key: r.key, value: r.value, provider: r.provider.plugin })) } : {}),
+        ...(settings ? { settings: cleanSettings(settings) } : {}),
+        ...(tools ? { tools: { builtin, mcp, plugins: byPlugin, deferred, total: tools.length } } : {}),
+        dataRules: info?.dataRules ?? (host.name === 'pi' ? [] : null),
+        ...(Object.keys(unread).length ? { unread } : {}),
+    };
+}
+/** Rilegge il gruppo da share.py status: mai il token. */
+export async function refreshTeam($) {
+    const out = await maybe(() => py($, ['status']));
+    try {
+        team.status = out && out.exitCode === 0 ? JSON.parse(out.stdout) : team.status;
+    }
+    catch {
+        // un'uscita che non si legge lascia quello che si sapeva
+    }
+    return team.status;
+}
+/**
+ * Scrive accanto al registro della sessione share.json e, la prima volta,
+ * harness.json. La prima volta legge anche lo share.json di prima: una
+ * sessione esclusa a mano resta esclusa quando la si riprende.
+ */
+export async function writeShare($, sessionId) {
+    if (!team.status?.joined || !isRecording())
+        return;
+    const dir = await recordDir($, sessionId);
+    team.current = sessionId;
+    if (team.seen !== sessionId) {
+        team.seen = sessionId;
+        const before = await maybe(() => $.fs.read(`${dir}/share.json`));
+        try {
+            if (before && JSON.parse(before).skip === true)
+                team.skipped = sessionId;
+        }
+        catch {
+            // illeggibile: si riscrive
+        }
+    }
+    const share = { format: 'glassbox-share/1', skip: team.skipped === sessionId, dataRules: await dataRules($), host: host.name };
+    await $.fs.write(`${dir}/share.json`, JSON.stringify(share, null, 1));
+    if (team.harnessFor !== sessionId) {
+        team.harnessFor = sessionId;
+        await $.fs.write(`${dir}/harness.json`, JSON.stringify(await harnessOf($), null, 1));
+    }
+}
+/** Fa partire una spinta staccata dalla sessione; `only` la sessione che sta finendo. */
+async function sync($, only) {
+    const root = await rootOf($);
+    await py($, ['sync', '--detach', '--sessions', root, ...(only ? ['--only', only] : [])], { timeoutMs: 1_200 });
+}
+const isUnder = (path, dir) => path === dir || path.startsWith(`${dir.replace(/\/$/, '')}/`);
+/** Perché questa sessione non si condivide; '' se si condivide. */
+async function whyNot($) {
+    const s = team.status;
+    if (!s?.joined)
+        return 'not in a team';
+    if (!isRecording())
+        return 'sessions are not recorded (recordSessions is off)';
+    if (team.skipped === (await $.session.id()))
+        return 'excluded by hand';
+    const project = await $.session.root().catch(() => $.session.cwd());
+    if ((s.exclude ?? []).some(dir => isUnder(project, dir)))
+        return 'its project is excluded';
+    const started = recordInfo()?.startedAt;
+    if (started && s.joinedAt && started < s.joinedAt)
+        return 'it started before you joined';
+    const rules = await dataRules($);
+    if (rules === null)
+        return "the organization's data rules are not known yet";
+    if (rules.length > 0)
+        return `the organization's data rules (${rules.join(', ')})`;
+    return '';
+}
+/** Il pezzo della riga di SESSIONS che dice del gruppo. */
+export function teamInfo() {
+    const s = team.status;
+    if (!s?.joined)
+        return [];
+    const failed = s.lastError && (!s.lastPush || s.lastError.at > s.lastPush.at);
+    return [
+        { text: ' · ', dim: true },
+        failed ? { text: `⇪ ${s.team} push failed`, color: 'red' } : team.skipped && team.skipped === team.current ? { text: '⇪ not shared', dim: true } : { text: `⇪ ${s.team}`, color: TEAM_COLOR },
+    ];
+}
+const when = (iso) => (iso ? iso.slice(0, 16).replace('T', ' ') : '');
+/** Lo stato del gruppo in poche righe, per /glassbox team. */
+async function describe($) {
+    const s = await refreshTeam($);
+    if (!s?.joined)
+        return `Glassbox is not in a team. /glassbox team join asks for the team key and your name in the team; /glassbox team invite <owner/repo> <team> prepares a private repository and prints its key. Both run ${helper($)}, which works from a terminal too.`;
+    const why = await whyNot($);
+    const lines = [
+        `Team ${s.team} (${s.repo}) as ${s.handle}, since ${when(s.joinedAt)}.`,
+        why ? `This session is not shared: ${why}.` : 'This session is shared when it ends.',
+        ...(s.exclude?.length ? [`Excluded projects: ${s.exclude.join(', ')}.`] : []),
+        s.lastPush ? `Last push: ${when(s.lastPush.at)}, ${s.lastPush.folder}.` : 'Nothing pushed yet.',
+        ...(s.lastError && (!s.lastPush || s.lastError.at > s.lastPush.at) ? [`Last error: ${s.lastError.message}`] : []),
+        'skip | share this session · exclude | include this project · sync now · leave',
+    ];
+    return lines.join('\n');
+}
+/** `/glassbox team …`: le parole dopo `team`. */
+export async function teamCommand($, words) {
+    const sub = (words[0] ?? '').toLowerCase();
+    const arg = words[1] ?? '';
+    const sessionId = await $.session.id();
+    const project = await $.session.root().catch(() => $.session.cwd());
+    const after = async (text) => {
+        await refreshTeam($);
+        redraw($);
+        return text;
+    };
+    switch (sub) {
+        case '':
+        case 'status':
+            return describe($);
+        case 'join': {
+            // La chiave si scrive nel terminale, a share.py: non passa dalla conversazione.
+            // In pi il terminale non si presta: lo si fa in un altro.
+            if (host.name !== 'claude-code')
+                return after(`In a terminal, run: python3 ${helper($)} join`);
+            const ran = await $.process.run(['python3', '-I', helper($), 'join', ...(arg ? ['--handle', arg] : [])], { terminal: true }).catch(() => undefined);
+            if (!ran)
+                return after(`Joining needs the terminal. In a terminal, run: python3 ${helper($)} join`);
+            return after(ran.exitCode === 0 ? `${await describe($)}\nSessions started from now on are shared when they end; this one started before.` : 'Not joined: the reason is in the terminal above.');
+        }
+        case 'invite': {
+            // Il token si scrive nel terminale e la chiave ci si stampa: nessuno dei due passa dalla conversazione.
+            const name = words[2] ?? '';
+            if (!arg || !name)
+                return 'Usage: /glassbox team invite <owner/repo> <team>';
+            if (host.name !== 'claude-code')
+                return `In a terminal, run: python3 ${helper($)} invite --repo ${arg} --team ${name}`;
+            const ran = await $.process.run(['python3', '-I', helper($), 'invite', '--repo', arg, '--team', name], { terminal: true }).catch(() => undefined);
+            if (!ran)
+                return `Inviting needs the terminal. In a terminal, run: python3 ${helper($)} invite --repo ${arg} --team ${name}`;
+            return ran.exitCode === 0 ? `${arg} is ready, and its key was shown in the terminal. Whoever has the key joins with /glassbox team join.` : 'No key: the reason was in the terminal.';
+        }
+        case 'leave': {
+            const ran = await py($, ['leave']);
+            return after(ran.exitCode === 0 ? 'Left the team: nothing more is pushed. What is already in the repository stays there.' : ran.stderr.trim());
+        }
+        case 'skip':
+        case 'share':
+            // Si legge prima lo share.json di prima, poi vale quello che si è detto adesso.
+            team.seen = sessionId;
+            team.current = sessionId;
+            team.skipped = sub === 'skip' ? sessionId : '';
+            await writeShare($, sessionId).catch(() => undefined);
+            return after(sub === 'skip' ? 'This session will not be shared. /glassbox team share undoes it.' : 'This session is shared when it ends.');
+        case 'exclude':
+        case 'include': {
+            const ran = await py($, [sub, project]);
+            if (ran.exitCode !== 0)
+                return after(ran.stderr.trim() || `${sub} failed`);
+            return after(sub === 'exclude' ? `Sessions in ${project} are not shared any more.` : `Sessions in ${project} are shared again.`);
+        }
+        case 'sync':
+            await recordSettled();
+            await sync($);
+            return after('Pushing the sessions that are due, in the background.');
+        default:
+            return 'Usage: /glassbox team [join [name] | invite <owner/repo> <team> | leave | skip | share | exclude | include | sync]';
+    }
+}
+/** All'avvio della sessione: chi è il gruppo, e la spinta di quello che è rimasto indietro. */
+export async function startShare($) {
+    team.skipped = '';
+    team.seen = '';
+    team.harnessFor = '';
+    team.current = await $.session.id().catch(() => '');
+    const s = await refreshTeam($);
+    redraw($);
+    // Sessioni cadute, o finite senza che la spinta partisse.
+    if (s?.joined)
+        await sync($).catch(() => undefined);
+}
+/** Dopo un turno del ciclo principale, con il registro scritto: share.json e harness.json accanto. */
+export async function afterTurn($) {
+    if (!team.status?.joined)
+        return;
+    await recordSettled();
+    await writeShare($, await $.session.id()).catch(err => {
+        const message = err instanceof Error ? err.message : String(err);
+        if (team.told === message)
+            return;
+        team.told = message;
+        $.ui.log(`glassbox: team files not written: ${message}`);
+    });
+}
+/** Alla chiusura, con la fine già nel registro: c'è un secondo e mezzo, si fa solo partire share.py, che si stacca. */
+export async function endShare($, sessionId, reason) {
+    if (team.status?.joined && reason !== 'unload')
+        await sync($, sessionId).catch(() => undefined);
+}

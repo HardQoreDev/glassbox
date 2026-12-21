@@ -219,6 +219,15 @@ export const FORK: { reply: ModelForkResult; prompts: string[] } = {
 export const CHAT: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
 export const COMPLETE: { text: string; prompts: string[] } = { text: 'Fatto.', prompts: [] }
 export const STORE: Record<string, unknown> = {}
+// bin/share.py: quello che risponde `status`, come esce `join`, i comandi che
+// ha ricevuto, e se quando è partita la spinta di una sessione che finisce il
+// registro aveva già la fine. `info` è $.session.info().
+export const TEAM = {
+  status: '{"joined": false}',
+  joinExit: 0,
+  runs: [] as { args: string[]; terminal: boolean; ended: boolean }[],
+  info: { platform: 'wsl', isHosted: false, dataRules: [] } as Record<string, unknown>,
+}
 
 /** Lascia finire il lavoro che il mod fa fuori dal giro degli strumenti. */
 export async function settle(): Promise<void> {
@@ -293,7 +302,20 @@ export function fakeEngine(on: On, opened: string[] = []) {
     STATUS_LINES.push(e.text)
     return { value: undefined } as never
   })
+  on('session.info', () => ({ value: TEAM.info }) as never)
+  on('session.version', () => ({ value: { version: '2.1.352', base: '2.1.352' } }) as never)
+  on('session.machine', () => ({ value: { sysname: 'Linux', release: '6.18', machine: 'x86_64', packageManagers: ['npm'], runtimes: ['node'] } }) as never)
+  on('session.model', () => ({ value: 'claude-opus-5-5' }) as never)
+  on('config.list', () => ({ value: [{ key: 'theme', label: 'Theme', kind: 'enum', value: 'dark', provider: { plugin: 'engine', tier: 'core' }, isLocked: false }] }) as never)
   on('process.run', (_, e) => {
+    if (e.argv[0] === 'python3' && String(e.argv[2] ?? '').endsWith('/bin/share.py')) {
+      const args = e.argv.slice(3).map(String)
+      const meta = Object.entries(FILES).find(([path]) => path.endsWith('/s1/session.json'))?.[1] ?? '{}'
+      TEAM.runs.push({ args, terminal: e.init?.terminal === true, ended: 'endedAt' in (JSON.parse(meta) as object) })
+      if (args[0] === 'status') return ok(TEAM.status)
+      if (args[0] === 'join') return { value: { exitCode: TEAM.joinExit, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+      return ok('')
+    }
     // bin/sessions.py gira da solo ogni minuto: non è un comando del test.
     if (e.argv[0] === 'python3' && String(e.argv[2] ?? '').endsWith('/bin/sessions.py')) {
       if (e.argv[3] !== '--warm') return ok(SESSIONS.out)

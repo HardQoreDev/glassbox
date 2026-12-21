@@ -1,3 +1,4 @@
+import { oneLine } from './ui';
 // Un'immagine costa al più circa questi token; contata come caratteri.
 const IMAGE_CHARS = 1_600 * 4;
 const ARG_W = 40;
@@ -11,8 +12,9 @@ const json = (v) => {
     }
 };
 const base = (p) => p.replace(/\/+$/, '').split('/').pop() ?? p;
+// Una riga pulita: l'etichetta finisce in un pulsante del pannello.
 const short = (s) => {
-    const one = s.replace(/\s+/g, ' ').trim();
+    const one = oneLine(s);
     return one.length > ARG_W ? `${one.slice(0, ARG_W - 1)}…` : one;
 };
 /** Lo strumento e l'argomento che dice su cosa ha lavorato: `Read register.tsx`, `Bash npm test`. */

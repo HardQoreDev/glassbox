@@ -131,10 +131,13 @@ export const setRecordVersion = (version: string): void => {
 }
 
 /** Dove sta il registro di questa sessione, e quanto è grande; undefined se spento o ancora vuoto. */
-export function recordInfo(): { dir: string; requests: number; bytes: number } | undefined {
+export function recordInfo(): { dir: string; requests: number; bytes: number; startedAt: string } | undefined {
   if (!rec.isOn || !rec.meta) return undefined
-  return { dir: rec.dir, requests: rec.meta.requests, bytes: rec.meta.bytes }
+  return { dir: rec.dir, requests: rec.meta.requests, bytes: rec.meta.bytes, startedAt: rec.meta.startedAt }
 }
+
+/** La versione di Glassbox che scrive il registro. */
+export const recordVersion = (): string => rec.version
 
 export const isRecording = (): boolean => rec.isOn
 
@@ -158,7 +161,8 @@ const digest = (s: string): string => {
   return `${s.length}:${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`
 }
 
-async function rootOf($: EngineInterface): Promise<string> {
+/** La cartella dei registri: quella delle opzioni, o sotto la configurazione. */
+export async function rootOf($: EngineInterface): Promise<string> {
   const home = ((await $.env.get('HOME').catch(() => undefined)) ?? '').replace(/\/$/, '')
   if (rec.root) return rec.root.replace(/^~(?=\/|$)/, home).replace(/\/$/, '')
   const config = ((await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) ?? '').replace(/\/$/, '')
@@ -183,6 +187,13 @@ const fresh = (sessionId: string, project: string, now: string): SessionRecord =
   compactions: 0,
   analyses: [],
 })
+
+/** La cartella del registro di una sessione, anche prima che ci sia scritto qualcosa. */
+export async function recordDir($: EngineInterface, sessionId: string): Promise<string> {
+  if (rec.meta && rec.sessionId === sessionId) return rec.dir
+  const project = await $.session.root().catch(() => $.session.cwd())
+  return `${await rootOf($)}/${projectSlug(project)}/${sessionId}`
+}
 
 // La cartella della sessione: nuova, o quella di prima per una sessione ripresa.
 async function openSession($: EngineInterface, sessionId: string): Promise<void> {

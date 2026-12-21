@@ -12,10 +12,11 @@ import { EVERY_MS as SESSIONS_EVERY_MS, focusSession, label, refreshSessions, re
 import { contestedPaths, refreshGuard } from './guard';
 import { host } from './host';
 import { keepWarm } from './keepwarm';
+import { startShare, teamCommand, teamInfo } from './share';
 import { statsOf, statsText } from './stats';
 import { record } from './touched';
 import { lastDone, registerTurns, seenNow, startTurns, toolDone, turns } from './turns-state';
-import { fit, len, redraw } from './ui';
+import { fit, len, redraw, safeTree } from './ui';
 import { join } from './vendor/filetree';
 import { fileLines, filesInfo, touchedInfo, touchedLines } from './view-files';
 import { GUARD_COLOR, contestedCount, guardInfo, guardLines } from './view-guard';
@@ -219,8 +220,8 @@ export const register = (on, options) => {
         await $.command
             .register({
             name: COMMAND,
-            description: 'Opens Glassbox on the right: hooks, git, files, what goes into the context and the open sessions (close, sections)',
-            argumentHint: '[close|sections]',
+            description: 'Opens Glassbox on the right: hooks, git, files, what goes into the context and the open sessions (close, sections, team)',
+            argumentHint: '[close|sections|team]',
         })
             .catch(err => $.ui.log(`glassbox: /${COMMAND} not registered: ${err}`));
         // La sessione parte subito; il pannello si riempie quando git ha risposto.
@@ -237,10 +238,17 @@ export const register = (on, options) => {
         $.ui.status(undefined);
         void refreshSessionsView($);
         $.clock.every(SESSIONS_EVERY_MS, () => void refreshSessionsView($));
+        // Il gruppo con cui si condividono le sessioni, e quelle rimaste da spingere.
+        void startShare($);
         return started;
     });
     on('command.run', { command: COMMAND }, async ($, e) => {
         const arg = e.args.trim().toLowerCase();
+        // Il gruppo con cui si condividono le sessioni: non apre il pannello. Le parole
+        // dopo `team` restano come sono scritte: una repo e un gruppo hanno le maiuscole.
+        const words = e.args.trim().split(/\s+/);
+        if (words[0]?.toLowerCase() === 'team')
+            return { text: await teamCommand($, words.slice(1)) };
         if (arg === 'close') {
             await stopVox($).catch(() => undefined);
             await $.ui.close({ id: PANE }).catch(() => undefined);
@@ -305,6 +313,8 @@ export const register = (on, options) => {
         redraw($);
         return {};
     });
+    // Ogni albero che il pannello restituisce passa da safeTree: un testo da fuori
+    // con un carattere di controllo non lo svuota.
     on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
         if (e.surface !== 'terminal' && e.surface !== 'desktop')
             return next(e);
@@ -320,7 +330,7 @@ export const register = (on, options) => {
         // Un testo o un prompt di VOX e SYNTH in modifica prende il posto di tutte le sezioni.
         if (vox.edit) {
             const color = (vox.edit.what === 'text' ? vox.edit.target : vox.edit.kind) === 'sintesi' ? SYNTH_COLOR : VOX_COLOR;
-            return h(Box, { flexDirection: "column" }, voxEditLines(el, width, bodyRows, vox.edit, color, voxAct));
+            return safeTree(h(Box, { flexDirection: "column" }, voxEditLines(el, width, bodyRows, vox.edit, color, voxAct)));
         }
         // Il menù delle sezioni prende il posto del pannello.
         if (isMenuOpen) {
@@ -337,7 +347,7 @@ export const register = (on, options) => {
                 isMenuOpen = false;
                 redraw($);
             };
-            return h(Box, { flexDirection: "column" }, menuLines(el, width, items, toggle, back));
+            return safeTree(h(Box, { flexDirection: "column" }, menuLines(el, width, items, toggle, back)));
         }
         const fileRows = visibleRows();
         const pressFile = (r) => {
@@ -393,7 +403,7 @@ export const register = (on, options) => {
             contextAt = layout;
             doc.offset = clamp(doc.offset, layout.maxTop);
             doc.left = clamp(doc.left, layout.maxLeft);
-            return (h(Box, { flexDirection: "column" }, contextLines(el, width, layout, INPUT_RAIL, {
+            return safeTree(h(Box, { flexDirection: "column" }, contextLines(el, width, layout, INPUT_RAIL, {
                 back: () => {
                     closeContext();
                     redraw($);
@@ -437,7 +447,7 @@ export const register = (on, options) => {
                 preview.wrap = !preview.wrap;
                 redraw($);
             };
-            return h(Box, { flexDirection: "column" }, previewLines(el, width, layout, FILES_COLOR, { back, showInTree, slide, toggleWrap }));
+            return safeTree(h(Box, { flexDirection: "column" }, previewLines(el, width, layout, FILES_COLOR, { back, showInTree, slide, toggleWrap })));
         }
         const content = {
             hooks: () => hookLines(inner, hook => void toggleHook($, hook)
@@ -497,7 +507,7 @@ export const register = (on, options) => {
             graph: () => (graphView === 'tags' ? tagsInfo() : graphInfo()),
             files: () => (filesView === 'tree' ? filesInfo() : filesView === 'guard' ? guardInfo() : touchedInfo()),
             turns: turnsInfo,
-            sessions: () => sessionsInfo(now),
+            sessions: () => [...sessionsInfo(now), ...teamInfo()],
             vox: () => voxInfo(now),
             synth: synthInfo,
         };
@@ -691,6 +701,6 @@ export const register = (on, options) => {
             row += rows;
         }
         spans = nextSpans;
-        return h(Box, { flexDirection: "column" }, out);
+        return safeTree(h(Box, { flexDirection: "column" }, out));
     });
 };

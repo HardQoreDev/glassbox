@@ -3,6 +3,8 @@
 // di caricare register.tsx cambia questi valori. Qui dentro c'è solo quello che
 // tra i due agenti è diverso e che il pannello deve sapere.
 export const host = {
+  /** L'agente, come lo dice l'harness di una sessione condivisa con il gruppo. */
+  name: 'claude-code' as 'claude-code' | 'pi',
   /** Il comando che riprende una sessione dal suo id. */
   resume: (sessionId: string): string => `claude --resume ${sessionId}`,
   /** Le sezioni che l'agente non ha: in pi non ci sono hook da shell. */

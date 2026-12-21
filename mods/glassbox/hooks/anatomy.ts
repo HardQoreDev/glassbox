@@ -5,6 +5,7 @@
 // chieste. Da qui la tendina stats sa cosa riempie il contesto, cosa pesa di
 // più, cosa c'è due volte e cosa è lì da tanto.
 import type { ApiBlock, ApiMessage } from './context'
+import { oneLine } from './ui'
 
 export type Kind = 'results' | 'calls' | 'replies' | 'thinking' | 'prompts' | 'reminders'
 
@@ -40,8 +41,9 @@ const json = (v: unknown): string => {
   }
 }
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? p
+// Una riga pulita: l'etichetta finisce in un pulsante del pannello.
 const short = (s: string) => {
-  const one = s.replace(/\s+/g, ' ').trim()
+  const one = oneLine(s)
   return one.length > ARG_W ? `${one.slice(0, ARG_W - 1)}…` : one
 }
 

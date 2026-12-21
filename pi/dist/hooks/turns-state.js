@@ -1,6 +1,7 @@
 import { outputOf, pruneContext, recordChunk, recordSent, registerContext, resetContext, sentMessages, toolsSeen } from './context';
 import { stepSeen } from './sessions';
 import { endRecord, recordRequest, recordTurn } from './record';
+import { afterTurn, endShare } from './share';
 import { chunk, createLedger, promptStarted, stepEnded, stepStarted, systemTokens, toolAnswered } from './vendor/turns';
 import { redraw } from './ui';
 const KEEP = 200;
@@ -158,12 +159,14 @@ export const registerTurns = (on) => {
                 turns.breakdown = usage.context.breakdown;
             redraw($);
             void recordTurn($, { breakdown: usage?.context.breakdown, calls: turns.calls, agents: turns.agents });
+            void afterTurn($);
         }
         return r;
     });
-    // La fine della sessione, o un /clear, chiude il suo registro.
+    // La fine della sessione, o un /clear, chiude il suo registro; poi parte la spinta al gruppo.
     on('session.end', async ($, e, next) => {
         await endRecord($, e.sessionId, e.reason).catch(() => undefined);
+        await endShare($, e.sessionId, e.reason);
         return next(e);
     });
     on('session.measure', async ($, e, next) => {
