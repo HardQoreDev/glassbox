@@ -1,7 +1,7 @@
 // La vista a griglia: una finestra per sezione, che dice una cosa sola (CONTEXT
 // 42%, SESSIONS quanto resta alla cache di questa sessione, FILES quanti file
-// sono cambiati...). Un clic apre la sezione sotto la griglia, un altro la
-// chiude. Sopra la griglia, solo gli avvisi che chiedono qualcosa: un file che
+// sono cambiati...). Un clic apre la sezione sotto la griglia, sotto quelle
+// già aperte; un altro la chiude. Sopra la griglia, solo gli avvisi che chiedono qualcosa: un file che
 // due sessioni stanno cambiando, una sessione che aspetta una risposta.
 //
 // I colori delle finestre sono scritti tutti, testo compreso, e vengono dalla
@@ -60,10 +60,10 @@ const valueOf = (t: Tile, w: number): Seg[] => pad([{ text: ` ${fit(t.value, Mat
 
 /**
  * Le righe della griglia: per ogni fila di finestre una riga col nome, su una
- * tinta del colore della sezione, e una col valore; quella aperta ha il valore
- * su una tinta più accesa. `gap` lascia una riga vuota fra una fila e l'altra.
+ * tinta del colore della sezione, e una col valore; quelle aperte hanno il
+ * valore su una tinta più accesa. `gap` lascia una riga vuota fra una fila e l'altra.
  */
-export function gridLines(el: Els, width: number, tiles: Tile[], open: string, press: (id: string) => void, gap: boolean): RenderElement[] {
+export function gridLines(el: Els, width: number, tiles: Tile[], open: readonly string[], press: (id: string) => void, gap: boolean): RenderElement[] {
   const { cols, w } = gridShape(width)
   const out: RenderElement[] = []
   for (let i = 0; i < tiles.length; i += cols) {
@@ -78,7 +78,7 @@ export function gridLines(el: Els, width: number, tiles: Tile[], open: string, p
       out.push(
         <el.Box key={`grid:${i}:${part}`} flexDirection="row" height={1} overflow="hidden">
           {row.flatMap((t, j) => {
-            const bg = part === 'head' ? (t.alert ? C.alertBg : headBg(t.color)) : t.id === open ? openBg(t.color) : C.tile
+            const bg = part === 'head' ? (t.alert ? C.alertBg : headBg(t.color)) : open.includes(t.id) ? openBg(t.color) : C.tile
             const segs = part === 'head' ? headOf(t, w) : valueOf(t, w)
             return [
               ...(j > 0 ? [<el.Text> </el.Text>] : []),

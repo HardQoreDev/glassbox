@@ -25,8 +25,8 @@ const headOf = (t, w) => {
 const valueOf = (t, w) => pad([{ text: ` ${fit(t.value, Math.max(1, w - 2))}`, color: t.valueColor ?? C.ink, bold: true }], w);
 /**
  * Le righe della griglia: per ogni fila di finestre una riga col nome, su una
- * tinta del colore della sezione, e una col valore; quella aperta ha il valore
- * su una tinta più accesa. `gap` lascia una riga vuota fra una fila e l'altra.
+ * tinta del colore della sezione, e una col valore; quelle aperte hanno il
+ * valore su una tinta più accesa. `gap` lascia una riga vuota fra una fila e l'altra.
  */
 export function gridLines(el, width, tiles, open, press, gap) {
     const { cols, w } = gridShape(width);
@@ -38,7 +38,7 @@ export function gridLines(el, width, tiles, open, press, gap) {
                 h(el.Text, null, " ")));
         for (const part of ['head', 'value'])
             out.push(h(el.Box, { key: `grid:${i}:${part}`, flexDirection: "row", height: 1, overflow: "hidden" }, row.flatMap((t, j) => {
-                const bg = part === 'head' ? (t.alert ? C.alertBg : headBg(t.color)) : t.id === open ? openBg(t.color) : C.tile;
+                const bg = part === 'head' ? (t.alert ? C.alertBg : headBg(t.color)) : open.includes(t.id) ? openBg(t.color) : C.tile;
                 const segs = part === 'head' ? headOf(t, w) : valueOf(t, w);
                 return [
                     ...(j > 0 ? [h(el.Text, null, " ")] : []),
