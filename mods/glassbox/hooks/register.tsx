@@ -120,20 +120,20 @@ const isOpen: Record<SectionId, boolean> = { hooks: true, graph: true, files: tr
 const offset: Record<SectionId, number> = { hooks: 0, graph: 0, files: 0, turns: 0, sessions: 0, team: 0, vox: 0, synth: 0 }
 
 // Le due viste: le finestre in griglia (la prima) o le sezioni una sotto
-// l'altra, come prima. La scelta resta salvata; nella griglia è aperta al più
-// una finestra, sotto le altre.
+// l'altra, come prima. La scelta resta salvata. Nella griglia le finestre
+// aperte stanno sotto, una sotto l'altra nell'ordine in cui le hai aperte.
 const VIEW_KEY = 'view'
 // La palette dei colori (palette.ts), salvata come la vista.
 const PALETTE_KEY = 'palette'
 let view: PaneView = 'grid'
-let gridOpen: SectionId | '' = ''
+let gridOpen: SectionId[] = []
 // L'ordine delle finestre nella griglia: prima quello che si guarda di più.
 const GRID: SectionId[] = ['turns', 'sessions', 'files', 'graph', 'hooks', 'team', 'vox', 'synth']
 
-/** Apre una sezione nelle due viste: da aperta nella lista, e come finestra della griglia. */
+/** Apre una sezione nelle due viste: da aperta nella lista, e come finestra della griglia, sotto quelle già aperte. */
 function openSection(id: SectionId): void {
   isOpen[id] = true
-  gridOpen = id
+  if (!gridOpen.includes(id)) gridOpen.push(id)
 }
 
 // Il colore del contesto pieno, come lo dice turnsInfo, nella palette.
@@ -339,6 +339,45 @@ async function recheckTags($: EngineInterface): Promise<void> {
 const share = (room: number, n: number): number[] =>
   Array.from({ length: n }, (_, i) => Math.floor(room / n) + (i < room % n ? 1 : 0))
 
+/**
+ * Le righe di ogni sezione aperta nella lista, in `room` righe: quella degli hook prende
+ * solo le sue, le altre si dividono il resto in parti uguali. VOX e SYNTH della
+ * loro parte tengono solo le righe che hanno, e lasciano il resto alle altre.
+ * `lines` ha le righe delle sezioni aperte, e solo di quelle.
+ */
+function rowsOf(open: Section[], lines: Partial<Record<SectionId, Line[]>>, room: number): Partial<Record<SectionId, number>> {
+  const hookRows = lines.hooks ? Math.min(HOOK_ROWS, lines.hooks.length) : 0
+  const shared = open.filter(s => s.id !== 'hooks')
+  const fair = share(Math.max(0, room - hookRows), shared.length)
+  const compactRows = shared.map((s, i) => (COMPACT.has(s.id) ? Math.min(lines[s.id]?.length ?? 0, fair[i] ?? 0) : undefined))
+  const wide = shared.filter(s => !COMPACT.has(s.id))
+  const spare = share(compactRows.reduce<number>((n, rows, i) => n + (rows === undefined ? 0 : (fair[i] ?? 0) - rows), 0), wide.length)
+  const out: Partial<Record<SectionId, number>> = lines.hooks ? { hooks: hookRows } : {}
+  shared.forEach((s, i) => (out[s.id] = compactRows[i] ?? (fair[i] ?? 0) + (spare[wide.indexOf(s)] ?? 0)))
+  return out
+}
+
+/**
+ * Le righe delle finestre aperte nella griglia, in `room` righe: ognuna al più
+ * quelle che ha (`need`), il resto in parti uguali a quelle che ne vogliono
+ * ancora. Quando non bastano per tutte, l'ultima riga va alle prime.
+ */
+function fill(need: number[], room: number): number[] {
+  const rows = need.map(() => 0)
+  let left = Math.max(0, room)
+  let hungry = need.flatMap((n, i) => (n > 0 ? [i] : []))
+  while (left > 0 && hungry.length > 0) {
+    const part = share(left, hungry.length)
+    hungry.forEach((i, k) => {
+      const take = Math.min(part[k] ?? 0, (need[i] ?? 0) - (rows[i] ?? 0))
+      rows[i] = (rows[i] ?? 0) + take
+      left -= take
+    })
+    hungry = hungry.filter(i => (rows[i] ?? 0) < (need[i] ?? 0))
+  }
+  return rows
+}
+
 const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v))
 
 // Le sessioni si rileggono, poi gli avvisi, il pannello, la cache da tenere
@@ -392,7 +431,7 @@ export const register: Register = (on, options) => {
     const savedView = await $.store.get(VIEW_KEY).catch(() => undefined)
     view = savedView === 'list' ? 'list' : 'grid'
     usePalette(await $.store.get(PALETTE_KEY).catch(() => undefined))
-    gridOpen = ''
+    gridOpen = []
     // VOX e SYNTH: i prompt salvati e dov'è la voce.
     await startVox($, section => openSection(section)).catch(err => $.ui.log(`glassbox: vox not started: ${err}`))
     await $.command
@@ -991,10 +1030,11 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    // La griglia: gli avvisi, una finestra per sezione, e sotto quella aperta
-    // con le righe che restano.
+    // La griglia: gli avvisi, una finestra per sezione, e sotto quelle aperte,
+    // una sotto l'altra nell'ordine in cui le hai aperte, con le righe che
+    // restano divise come dice fill.
     if (view === 'grid') {
-      if (gridOpen && !sections.some(s => s.id === gridOpen)) gridOpen = ''
+      gridOpen = gridOpen.filter(id => sections.some(s => s.id === id))
       const out: RenderElement[] = [...title]
       const alerts = alertsNow($)
       out.push(...alertLines(el, width, alerts))
@@ -1011,46 +1051,49 @@ export const register: Register = (on, options) => {
           tiles,
           gridOpen,
           id => {
-            gridOpen = gridOpen === id ? '' : (id as SectionId)
+            const was = gridOpen.length
+            gridOpen = gridOpen.filter(x => x !== id)
+            if (gridOpen.length === was) gridOpen.push(id as SectionId)
             redraw($)
           },
           isTall,
         ),
       )
-      const s = sections.find(x => x.id === gridOpen)
+      const opened = gridOpen.flatMap(id => sections.filter(x => x.id === id))
       if (tiles.length > 0) out.push(gap('grid:end'))
-      if (!s) {
+      if (opened.length === 0) {
         if (tiles.length > 0) out.push(hintLine(el, width))
         spans = []
         return safeTree(<Box flexDirection="column">{out}</Box>)
       }
-      out.push(
-        ...header(s.id, s.title, s.color, true, () => {
-          gridOpen = ''
-          redraw($)
-        }),
+      const lines = Object.fromEntries(opened.map(s => [s.id, content[s.id]()])) as Partial<Record<SectionId, Line[]>>
+      const heights = fill(
+        opened.map(s => Math.max(1, lines[s.id]?.length ?? 0)),
+        bodyRows - out.length - 2 * opened.length,
       )
-      const at = out.length
-      out.push(...sectionBody(s, content[s.id](), Math.max(1, bodyRows - at), at))
+      opened.forEach((s, i) => {
+        out.push(
+          ...header(s.id, s.title, s.color, true, () => {
+            gridOpen = gridOpen.filter(x => x !== s.id)
+            redraw($)
+          }),
+        )
+        out.push(...sectionBody(s, lines[s.id] ?? [], heights[i] ?? 0, out.length))
+      })
       spans = nextSpans
       return safeTree(<Box flexDirection="column">{out}</Box>)
     }
 
-    // Le sezioni una sotto l'altra. Le righe di ogni sezione aperta; quella
-    // degli hook prende solo le sue, le altre si dividono il resto in parti
-    // uguali. VOX e SYNTH della loro parte tengono solo le righe che hanno, e
-    // lasciano il resto alle altre. TEAM qui non c'è: lo stato del gruppo sta
-    // sotto il titolo, come prima della griglia.
+    // Le sezioni una sotto l'altra, con le righe che dice rowsOf. TEAM qui non
+    // c'è: lo stato del gruppo sta sotto il titolo, come prima della griglia.
     const listed = sections.filter(s => s.id !== 'team')
     const lines = Object.fromEntries(listed.filter(s => isOpen[s.id]).map(s => [s.id, content[s.id]()])) as Partial<Record<SectionId, Line[]>>
     const headerRows = listed.reduce((n, s) => n + (isOpen[s.id] ? 2 : 1), 0)
-    const hookRows = lines.hooks ? Math.min(HOOK_ROWS, lines.hooks.length) : 0
-    const shared = listed.filter(s => isOpen[s.id] && s.id !== 'hooks')
-    const fair = share(Math.max(0, bodyRows - title.length - headerRows - hookRows), shared.length)
-    const compactRows = shared.map((s, i) => (COMPACT.has(s.id) ? Math.min(lines[s.id]?.length ?? 0, fair[i] ?? 0) : undefined))
-    const wide = shared.filter(s => !COMPACT.has(s.id))
-    const spare = share(compactRows.reduce<number>((n, rows, i) => n + (rows === undefined ? 0 : (fair[i] ?? 0) - rows), 0), wide.length)
-    const heights = shared.map((s, i) => compactRows[i] ?? (fair[i] ?? 0) + (spare[wide.indexOf(s)] ?? 0))
+    const heights = rowsOf(
+      listed.filter(s => isOpen[s.id]),
+      lines,
+      bodyRows - title.length - headerRows,
+    )
     const out: RenderElement[] = [...title]
     let row = title.length
     // Senza nessuna sezione resta il titolo, e come riaverle.
@@ -1060,7 +1103,7 @@ export const register: Register = (on, options) => {
       out.push(...head)
       row += head.length
       if (!isOpen[s.id]) continue
-      const rows = s.id === 'hooks' ? hookRows : (heights[shared.indexOf(s)] ?? 0)
+      const rows = heights[s.id] ?? 0
       out.push(...sectionBody(s, lines[s.id] ?? [], rows, row))
       row += rows
     }

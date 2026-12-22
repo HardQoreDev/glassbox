@@ -5,9 +5,15 @@ import { GUARD, PANE, SESSIONS, STORE, TEAM, fakeEngine, oneTurn, sessionsOut, s
 const TILES = ['turns', 'sessions', 'files', 'graph', 'hooks', 'team', 'vox', 'synth']
 const JOINED = JSON.stringify({ joined: true, team: 'orbit', repo: 'acme/sessions', handle: 'ada', joinedAt: '2000-01-01T00:00:00.000Z', exclude: [] })
 const valueOf = async (ui: { find: (q: object) => Promise<{ text?: string } | undefined> }, id: string) => (await ui.find({ key: `tile:${id}:value` }))?.text?.trim()
+// Le finestre aperte sotto la griglia, dall'alto in basso.
+const openWindows = async (ui: { findAll: (q: object) => Promise<{ key?: string }[]> }) =>
+  (await ui.findAll({ type: 'Button' })).flatMap(b => (b.key?.startsWith('section:') ? [b.key.slice('section:'.length)] : []))
+// Lo sfondo del valore di una finestra: più acceso quando è aperta.
+const valueBg = async (ui: { find: (q: object) => Promise<{ children?: unknown[] } | undefined> }, id: string) =>
+  ((await ui.find({ key: `tile:${id}:value` }))?.children?.[0] as { props?: { backgroundColor?: unknown } } | undefined)?.props?.backgroundColor
 
 describe('la griglia', () => {
-  test('una finestra per sezione, una cosa sola per finestra; un clic la apre sotto, un altro la chiude', { timeoutMs: 20_000 }, async ($, on) => {
+  test('una finestra per sezione, una cosa sola per finestra; un clic la apre sotto le altre aperte, un altro la chiude', { timeoutMs: 20_000 }, async ($, on) => {
     STORE.view = 'grid'
     delete STORE.sections
     fakeEngine(on, [])
@@ -33,22 +39,33 @@ describe('la griglia', () => {
     expect(await ui.find({ key: 'tile:files' })).toBeDefined()
     expect(await ui.find({ key: 'session:busy1' })).toBeDefined()
 
-    // Un'altra finestra prende il suo posto; lo stesso clic la richiude.
+    // Un'altra finestra si apre sotto, e SESSIONS resta; le due accese, le altre no.
     await ui.press({ key: 'tile:files:value' })
     await ui.redraw()
-    expect(await ui.find({ key: 'section:sessions' })).toBeUndefined()
-    expect(await ui.find({ key: 'section:files' })).toBeDefined()
-    await ui.press({ key: 'tile:files' })
+    expect(await openWindows(ui)).toEqual(['sessions', 'files'])
+    expect(await ui.find({ key: 'session:busy1' })).toBeDefined()
+    const closed = await valueBg(ui, 'turns')
+    expect(closed).toBeDefined()
+    expect(await valueBg(ui, 'graph')).toBe(closed)
+    expect(await valueBg(ui, 'sessions')).not.toBe(closed)
+    expect(await valueBg(ui, 'files')).not.toBe(closed)
+    // Lo stesso clic ne richiude una sola; riaperta, torna in fondo.
+    await ui.press({ key: 'tile:sessions' })
     await ui.redraw()
-    expect(await ui.find({ key: 'section:files' })).toBeUndefined()
+    expect(await openWindows(ui)).toEqual(['files'])
+    await ui.press({ key: 'tile:sessions:value' })
+    await ui.redraw()
+    expect(await openWindows(ui)).toEqual(['files', 'sessions'])
 
-    // Anche il nome della sezione aperta la chiude.
-    await ui.press({ key: 'tile:turns' })
+    // Anche il nome di una sezione aperta chiude lei sola.
+    await ui.press({ key: 'section:files' })
     await ui.redraw()
-    await ui.press({ key: 'section:turns' })
+    expect(await openWindows(ui)).toEqual(['sessions'])
+    await ui.press({ key: 'section:sessions' })
     await ui.redraw()
-    expect(await ui.find({ key: 'section:turns' })).toBeUndefined()
+    expect(await openWindows(ui)).toEqual([])
     expect(await ui.find({ key: 'tile:turns' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Click a window to open it below/ })).toBeDefined()
     await ui.unmount()
   })
 
@@ -194,6 +211,57 @@ describe('la griglia', () => {
     await ui.unmount()
   })
 
+  test('più finestre aperte si dividono le righe: ognuna al più quelle che ha; la rotella fa scorrere quella sotto il puntatore', { timeoutMs: 20_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    delete STORE.sections
+    fakeEngine(on, [])
+    await start($)
+    await settle()
+    // Senza titolo: due file di finestre e una riga vuota (righe 0-4), poi le
+    // finestre aperte, due righe di testata ciascuna.
+    const bodyRows = 15
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, scroll: { offset: 0, bodyRows } } })
+    const drawnRows = async () => ((await ui.drawn()) as { children?: unknown[] }).children?.length
+    await ui.press({ key: 'tile:sessions' })
+    await ui.press({ key: 'tile:files' })
+    await ui.redraw()
+    expect(await openWindows(ui)).toEqual(['sessions', 'files'])
+    // FILES ha una riga sola e lascia le altre a SESSIONS, che le mostra tutte e cinque.
+    for (const id of ['s1', 'busy1', 'cold2']) expect(await ui.find({ key: `session:${id}` })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /No files changed/ })).toBeDefined()
+    expect(await drawnRows()).toBe(bodyRows)
+
+    // Con HOOKS restano quattro righe: due a SESSIONS (righe 7-8), una a FILES
+    // (11) e una a HOOKS (14).
+    await ui.press({ key: 'tile:hooks' })
+    await ui.redraw()
+    expect(await openWindows(ui)).toEqual(['sessions', 'files', 'hooks'])
+    expect(await drawnRows()).toBe(bodyRows)
+    expect(await ui.find({ type: 'Text', text: /No files changed/ })).toBeDefined()
+    expect(await ui.find({ key: 'session:busy1' })).toBeDefined()
+    const wheel = (by: number, row: number) =>
+      $.ui.scroll({ component: 'Pane', requestId: 'glassbox', offset: 0, by, bodyRows, contentRows: bodyRows, origin: { kind: 'person' }, pointer: { column: 10, row } })
+    // Su HOOKS la rotella non tocca SESSIONS.
+    await wheel(1, 14)
+    await ui.redraw()
+    expect(await ui.find({ key: 'session:busy1' })).toBeDefined()
+    // Su SESSIONS sì, e questa sessione resta in cima.
+    await wheel(1, 8)
+    await ui.redraw()
+    expect(await ui.find({ key: 'session:s1' })).toBeDefined()
+    expect(await ui.find({ key: 'session:busy1' })).toBeUndefined()
+
+    await ui.unmount()
+
+    // Tutte e otto, nel pannello di 30 righe: le testate e le righe che restano, mai più del pannello.
+    const tall = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    for (const id of TILES) if (!(await openWindows(tall)).includes(id)) await tall.press({ key: `tile:${id}` })
+    await tall.redraw()
+    expect(await openWindows(tall)).toHaveLength(TILES.length)
+    expect(((await tall.drawn()) as { children?: unknown[] }).children?.length).toBeLessThanOrEqual(PANE.props.scroll.bodyRows)
+    await tall.unmount()
+  })
+
   test('un file che anche un’altra sessione sta cambiando: un avviso apre FILES su guard', { timeoutMs: 20_000 }, async ($, on) => {
     STORE.view = 'grid'
     delete STORE.sections
@@ -212,9 +280,12 @@ describe('la griglia', () => {
       const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
       expect((await ui.find({ key: 'alert:guard' }))?.text).toContain('app.ts is being edited by two sessions')
       expect((await ui.find({ key: 'tile:files' }))?.text).toContain('▲1')
+      // Con altre finestre già aperte, FILES si apre sotto di loro, e il file si vede.
+      await ui.press({ key: 'tile:turns' })
+      await ui.press({ key: 'tile:sessions' })
       await ui.press({ key: 'alert:guard' })
       await ui.redraw()
-      expect(await ui.find({ key: 'section:files' })).toBeDefined()
+      expect(await openWindows(ui)).toEqual(['turns', 'sessions', 'files'])
       expect(await ui.find({ key: 'guard:/r/src/app.ts' })).toBeDefined()
       await ui.unmount()
     } finally {
