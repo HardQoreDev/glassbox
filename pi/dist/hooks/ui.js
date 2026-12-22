@@ -45,8 +45,7 @@ export function safeTree(node) {
     const children = safeTree(el.children);
     return props === el.props && children === el.children ? node : { ...el, props, children };
 }
-// Il colore d'accento e il fondo della riga selezionata, come in VS Code.
-export const ACCENT = '#59a4f9';
+// Il fondo della riga selezionata, come in VS Code; l'accento è nella palette (C.link).
 export const SELECTED_BG = 'ansi256(237)';
 /** `2h`, `3d`, `Oct 12`: quanto tempo fa, per i commit. */
 export const ago = (ms, now) => {

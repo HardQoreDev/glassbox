@@ -4,6 +4,7 @@
 // risolti da un commit in cui l'altra ha scritto nell'ultimo giorno. Sotto ogni
 // file, una riga per sessione: quando l'ha scritto e com'è messo; un clic sul
 // nome porta herdr sul suo pane. Un clic sul file lo apre nell'anteprima.
+import { C } from './palette'
 import { contestedPaths, guard, isContested, shownOverlaps } from './guard'
 import type { Other, Overlap } from './guard'
 import { repo } from './repo'
@@ -11,9 +12,6 @@ import { label, sessions, span } from './sessions'
 import type { Session } from './sessions'
 import { fit, len } from './ui'
 import type { Line } from './ui'
-
-/** Il colore della guardia accesa. */
-export const GUARD_COLOR = '#f87171'
 
 type Seg = { text: string; color?: string; dim?: boolean; bold?: boolean }
 
@@ -25,7 +23,7 @@ export function guardInfo(): Seg[] {
   if (guard.checkedAt === 0) return [{ text: 'checking', dim: true }]
   const n = contestedCount()
   const others = sessions.list.filter(s => s.id !== sessions.selfId).length
-  if (n > 0) return [{ text: `${n} ${n === 1 ? 'file' : 'files'} shared`, color: GUARD_COLOR, bold: true }]
+  if (n > 0) return [{ text: `${n} ${n === 1 ? 'file' : 'files'} shared`, color: C.guard, bold: true }]
   return [{ text: 'clear', dim: true }, { text: ` · ${others} other ${others === 1 ? 'session' : 'sessions'}`, dim: true }]
 }
 
@@ -40,7 +38,7 @@ const relOf = (path: string): string => {
 }
 
 export function guardLines(width: number, now: number, press: (path: string) => void, jump: (s: Session) => void): Line[] {
-  const error = sessions.error ? [(el => <el.Text color={GUARD_COLOR} dimColor>{fit(`bin/sessions.py: ${sessions.error}`, width)}</el.Text>) as Line] : []
+  const error = sessions.error ? [(el => <el.Text color={C.guard} dimColor>{fit(`bin/sessions.py: ${sessions.error}`, width)}</el.Text>) as Line] : []
   if (guard.checkedAt === 0) return [...error, el => <el.Text dimColor>{fit('Checking the other open sessions…', width)}</el.Text>]
   const shown = shownOverlaps(now)
   if (shown.length === 0) {
@@ -66,12 +64,12 @@ export function guardLines(width: number, now: number, press: (path: string) => 
     const pad = ' '.repeat(Math.max(1, width - 2 - len(dir) - len(name) - len(right)))
     lines.push(el => (
       <el.Box key={`g:${o.path}`} flexDirection="row" height={1} overflow="hidden">
-        <el.Text color={hot ? GUARD_COLOR : undefined} dimColor={!hot} bold={hot}>
+        <el.Text color={hot ? C.guard : undefined} dimColor={!hot} bold={hot}>
           {hot ? '▲ ' : '· '}
         </el.Text>
         <el.Button key={`guard:${o.path}`} plain label={rel} onPress={() => press(o.path)}>
           <el.Text dimColor>{dir}</el.Text>
-          <el.Text color={hot ? GUARD_COLOR : undefined} dimColor={!hot} bold={hot}>
+          <el.Text color={hot ? C.guard : undefined} dimColor={!hot} bold={hot}>
             {name}
           </el.Text>
         </el.Button>
@@ -92,17 +90,17 @@ export function guardLines(width: number, now: number, press: (path: string) => 
           <el.Text dimColor>{'  ↳ '}</el.Text>
           {canJump && s ? (
             <el.Button key={`guard-session:${o.path}:${x.id}`} plain label={who} onPress={() => jump(s)}>
-              <el.Text color={x.isPending ? GUARD_COLOR : undefined} dimColor={!x.isPending}>
+              <el.Text color={x.isPending ? C.guard : undefined} dimColor={!x.isPending}>
                 {shownWho}
               </el.Text>
             </el.Button>
           ) : (
-            <el.Text color={x.isPending ? GUARD_COLOR : undefined} dimColor={!x.isPending}>
+            <el.Text color={x.isPending ? C.guard : undefined} dimColor={!x.isPending}>
               {shownWho}
             </el.Text>
           )}
           <el.Text>{gap}</el.Text>
-          <el.Text color={x.isPending ? GUARD_COLOR : undefined} dimColor={!x.isPending}>
+          <el.Text color={x.isPending ? C.guard : undefined} dimColor={!x.isPending}>
             {note}
           </el.Text>
         </el.Box>

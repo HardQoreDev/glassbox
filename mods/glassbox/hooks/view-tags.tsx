@@ -3,11 +3,12 @@
 // da quanto c'è. Un clic apre sotto il suo messaggio, il commit, il confronto
 // con il principale e lo stato sul remoto, che si legge quando la vista si
 // apre e con ↻.
+import { C } from './palette'
 import { since } from './branches'
 import { remoteTags, repo } from './repo'
 import { TAG_LIMIT, tagRemote } from './tags'
 import type { Tag, TagRemote } from './tags'
-import { ACCENT, SELECTED_BG, fit, len } from './ui'
+import { SELECTED_BG, fit, len } from './ui'
 import type { Line } from './ui'
 
 const OFF = '#ffb000'
@@ -108,8 +109,8 @@ export function tagLines(width: number, now: number, select: (ref: string) => vo
     lines.push(el => (
       <el.Box key={`t:${t.ref}`} flexDirection="row" height={1} overflow="hidden" backgroundColor={isSelected ? SELECTED_BG : undefined}>
         <el.Button key={`tag:${t.ref}`} plain label={t.name} onPress={() => select(t.ref)}>
-          <el.Text color={isHead ? ACCENT : undefined} bold={isHead}>
-            <el.Text color={isHead ? ACCENT : t.isAnnotated ? '#c4a7ff' : undefined} dimColor={!isHead && !t.isAnnotated}>
+          <el.Text color={isHead ? C.link : undefined} bold={isHead}>
+            <el.Text color={isHead ? C.link : t.isAnnotated ? '#c4a7ff' : undefined} dimColor={!isHead && !t.isAnnotated}>
               {mark}
             </el.Text>
             {name}

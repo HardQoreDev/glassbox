@@ -8,6 +8,15 @@ Claude Code as a glass box rather than a black box. Glassbox is a pane on the ri
 
 Claude Code 2.1.287 or later.
 
+## Grid and list
+
+The pane has two views; `grid · list` under the title, the same choice in `≡ sections`, or `/glassbox grid` and `/glassbox list` switch between them, and the choice is saved for the next sessions.
+
+- **grid** (the default): a window for each section, four in a row when the pane is wide enough, two otherwise, each saying one thing: CONTEXT how full the context is (`42%`), SESSIONS how long this session's prompt cache has left (`41m left`), FILES how many files the session changed, GIT what is left to push or the current branch, HOOKS how many are on, TEAM whether this session is shared, VOX and SYNTH whether they have a text. A click opens the section below the grid, which stays; another click on the window, or on the section's title, closes it. Above the grid, only what asks for you: a file another open session is changing too (it opens FILES on guard), a session waiting for your answer (it opens SESSIONS). The **TEAM** window says which team you are in, whether this session will be pushed and why not, the last push and the excluded folders, with `push now`, `don't share this` / `share this session` and `exclude project` / `include project`; joining, inviting and leaving stay commands.
+- **list**: the sections one below the other, as below; the team status stays under the title.
+
+The colours come from a palette, picked in `≡ sections` (each row shows its eight section colours) or with `/glassbox palette <name>`, and saved: **original**, the colours Glassbox started with, and four quieter ones for the working day: **night** (deep blue), **sand** (warm grey), **lavender** (dark violet) and **mist**, light, for a terminal with a light theme. A palette changes the colour of the sections, the accent, the logo and the windows of the grid; the ground of the pane stays the terminal's. In every palette the text of the windows has a contrast of at least 4.5:1 on its ground (`tests/palette.test.tsx` checks it).
+
 ## The seven sections
 
 - **HOOKS**: the session's hooks, grouped by event: the ones in your settings (user, project, local, `--settings`, your organization's) and the ones of the plugins you enabled. Each row shows a name that says what the hook does, where it comes from and an `ON` / `OFF` button that switches it off for this session only; click a name to see its command, its file and its timeout. The ones that cannot be switched off (`ALWAYS` and `MANAGED`) start hidden and counted next to the title; the `always` button shows and hides them. Hooks written with `hook-switch` can be switched off: see [Switching hooks off](#switching-hooks-off).
@@ -193,6 +202,8 @@ pi does not load JSX: after a change in `hooks/`, run `pi/build.sh` and commit `
 
 - `/glassbox` opens the pane, and says where the session is recorded.
 - `/glassbox sections` opens the checklist of the sections, the same as `≡ sections` under the title: a tick for each section the pane shows. A section taken off leaves the pane with its title row too, and its rows go to the others (collapsing it from its title keeps the row). The choice is saved for the next sessions.
+- `/glassbox grid` and `/glassbox list` switch the view: the sections as windows in a grid, or one below the other. The choice is saved.
+- `/glassbox palette` lists the palettes; `/glassbox palette <name>` picks one (`original`, `night`, `sand`, `lavender`, `mist`). The choice is saved.
 - `/glassbox close` closes it, stops `rec` and shuts the voice engine down.
 - `/glassbox team` says whether this session is shared with the team, and why; `team invite <owner/repo> <team>`, `join [name]`, `leave`, `skip`, `share`, `exclude`, `include` and `sync` are in [TEAM](#team-the-teams-sessions-in-a-shared-repository).
 

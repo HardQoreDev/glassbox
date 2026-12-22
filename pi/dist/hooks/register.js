@@ -8,31 +8,34 @@ import { checkRemoteTags, refreshRepo, remoteTags, repo } from './repo';
 import { hooks, loadHooks, toggleHook } from './settings-hooks';
 import { shellWrites, snapshot } from './shell-writes';
 import { configureRecord, recordInfo, setRecordVersion } from './record';
-import { EVERY_MS as SESSIONS_EVERY_MS, focusSession, label, refreshSessions, resetOwn, sessions, tick } from './sessions';
+import { EVERY_MS as SESSIONS_EVERY_MS, SOON_MS, cacheOf, focusSession, isWaiting, label, merged, minutes, refreshSessions, resetOwn, selfSession, sessions, tick } from './sessions';
 import { contestedPaths, refreshGuard } from './guard';
 import { host } from './host';
 import { keepWarm } from './keepwarm';
-import { startShare, teamBadge, teamCommand, teamInfo, teamSummary } from './share';
+import { C, PALETTES, PALETTE_IDS, paletteNow, usePalette } from './palette';
+import { startShare, team, teamBadge, teamCommand, teamInfo, teamSummary } from './share';
 import { statsOf, statsText } from './stats';
-import { record } from './touched';
+import { record, touchedList } from './touched';
 import { lastDone, registerTurns, seenNow, startTurns, toolDone, turns } from './turns-state';
 import { fit, len, redraw, safeTree } from './ui';
 import { join } from './vendor/filetree';
 import { fileLines, filesInfo, touchedInfo, touchedLines } from './view-files';
-import { GUARD_COLOR, contestedCount, guardInfo, guardLines } from './view-guard';
+import { contestedCount, guardInfo, guardLines } from './view-guard';
 import { branchLines, branchView } from './view-branches';
 import { graph, graphInfo, graphLines } from './view-graph';
 import { fixedHooks, hookLines, hookView, hooksInfo } from './view-hooks';
 import { contextLayout, contextLines } from './view-context';
 import { previewLayout, previewLines } from './view-preview';
-import { SESSIONS_COLOR, sessionLines, sessionsInfo, sessionsPinned } from './view-sessions';
+import { sessionLines, sessionsInfo, sessionsPinned } from './view-sessions';
 import { tagLines, tagView, tagsInfo } from './view-tags';
 import { menuLines } from './view-menu';
 import { titleLines } from './view-title';
-import { INPUT_RAIL, turnLines, turnsInfo } from './view-turns';
+import { alertLines, gridLines, hintLine } from './view-grid';
+import { teamHeadInfo, teamLines, teamTile } from './view-team';
+import { turnLines, turnsInfo } from './view-turns';
 import { startVox, stopVox, vox, voxActions } from './vox';
-import { SYNTH_COLOR, synthInfo, synthLines, synthPinned, synthTools } from './view-synth';
-import { VOX_COLOR, voxInfo, voxLines, voxPinned, voxTools } from './view-vox';
+import { synthInfo, synthLines, synthPinned, synthTools } from './view-synth';
+import { voxInfo, voxLines, voxPinned, voxTools } from './view-vox';
 import { voxEditLines } from './view-vox-edit';
 const PANE = 'glassbox';
 const TITLE = 'Glassbox';
@@ -49,19 +52,20 @@ const INDENT = '  ';
 // colonne con il puntatore sopra lo slider.
 const PREVIEW_WHEEL = 3;
 const SLIDER_WHEEL = 4;
-const FILES_COLOR = '#f0b429';
 // Sotto queste righe il titolo lascia il posto alle sezioni.
 const TITLE_MIN_ROWS = 20;
-// Ogni sezione ha il suo colore: la barretta, il titolo, la riga sotto, lo scorrimento.
-// `about` è quello che il menù delle sezioni dice di ognuna.
+// Ogni sezione ha il suo colore, dalla palette (C[id]): la barretta, il titolo,
+// la riga sotto, lo scorrimento, la finestra della griglia. `about` è quello che
+// il menù delle sezioni dice di ognuna.
 const ALL_SECTIONS = [
-    { id: 'hooks', title: 'HOOKS', color: '#4ade80', about: "the session's hooks, to switch off" },
-    { id: 'graph', title: 'GIT', color: '#59a4f9', about: 'branches, commits and tags' },
-    { id: 'files', title: 'FILES', color: FILES_COLOR, about: 'changed files, the tree, the guard' },
-    { id: 'turns', title: 'CONTEXT', color: INPUT_RAIL, about: 'what goes into every request' },
-    { id: 'sessions', title: 'SESSIONS', color: SESSIONS_COLOR, about: 'open sessions and their cache' },
-    { id: 'vox', title: 'VOX', color: VOX_COLOR, about: 'a text to read and to hear' },
-    { id: 'synth', title: 'SYNTH', color: SYNTH_COLOR, about: 'the same text in a few lines' },
+    { id: 'hooks', title: 'HOOKS', about: "the session's hooks, to switch off" },
+    { id: 'graph', title: 'GIT', about: 'branches, commits and tags' },
+    { id: 'files', title: 'FILES', about: 'changed files, the tree, the guard' },
+    { id: 'turns', title: 'CONTEXT', about: 'what goes into every request' },
+    { id: 'sessions', title: 'SESSIONS', about: 'open sessions and their cache' },
+    { id: 'team', title: 'TEAM', about: 'what is shared with the team (grid)' },
+    { id: 'vox', title: 'VOX', about: 'a text to read and to hear' },
+    { id: 'synth', title: 'SYNTH', about: 'the same text in a few lines' },
 ];
 // VOX e SYNTH prendono solo le righe del loro testo, fino alla loro parte; il
 // resto va alle altre sezioni.
@@ -73,11 +77,153 @@ let SECTIONS = ALL_SECTIONS;
 const SHOWN_KEY = 'sections';
 const off = new Set();
 let isMenuOpen = false;
-const shownSections = () => SECTIONS.filter(s => !off.has(s.id));
+const shownSections = () => SECTIONS.filter(s => !off.has(s.id)).map(s => ({ ...s, color: C[s.id] }));
 // Quali sezioni sono aperte, e da che riga parte ciascuna. VOX e SYNTH si
 // aprono dal titolo, o da sole al primo dei loro comandi.
-const isOpen = { hooks: true, graph: true, files: true, turns: true, sessions: true, vox: false, synth: false };
-const offset = { hooks: 0, graph: 0, files: 0, turns: 0, sessions: 0, vox: 0, synth: 0 };
+const isOpen = { hooks: true, graph: true, files: true, turns: true, sessions: true, team: false, vox: false, synth: false };
+const offset = { hooks: 0, graph: 0, files: 0, turns: 0, sessions: 0, team: 0, vox: 0, synth: 0 };
+// Le due viste: le finestre in griglia (la prima) o le sezioni una sotto
+// l'altra, come prima. La scelta resta salvata; nella griglia è aperta al più
+// una finestra, sotto le altre.
+const VIEW_KEY = 'view';
+// La palette dei colori (palette.ts), salvata come la vista.
+const PALETTE_KEY = 'palette';
+let view = 'grid';
+let gridOpen = '';
+// L'ordine delle finestre nella griglia: prima quello che si guarda di più.
+const GRID = ['turns', 'sessions', 'files', 'graph', 'hooks', 'team', 'vox', 'synth'];
+/** Apre una sezione nelle due viste: da aperta nella lista, e come finestra della griglia. */
+function openSection(id) {
+    isOpen[id] = true;
+    gridOpen = id;
+}
+// Il colore del contesto pieno, come lo dice turnsInfo, nella palette.
+const levelColor = (level) => (level === 'green' ? C.ok : level === 'yellow' ? C.warn : level === 'red' ? C.bad : undefined);
+/** Cosa dice la finestra di una sezione nella griglia: una cosa sola, e se chiede attenzione. */
+function tileOf(s, now) {
+    const base = { id: s.id, title: s.title, color: s.color };
+    switch (s.id) {
+        case 'turns': {
+            const pct = turnsInfo().find(x => x.text.trim().endsWith('%'));
+            return pct ? { ...base, value: pct.text.trim(), valueColor: levelColor(pct.color) ?? s.color } : { ...base, value: 'none yet', valueColor: C.dim };
+        }
+        case 'sessions': {
+            const waiting = merged().filter(x => isWaiting(x) && x.id !== sessions.selfId).length;
+            const mark = waiting > 0 ? { mark: { text: '◆', color: C.warn } } : {};
+            const self = selfSession();
+            if (!self)
+                return { ...base, ...mark, value: sessions.at === 0 ? 'reading…' : 'no data', valueColor: C.dim };
+            const c = cacheOf(self, now);
+            if (c.kind === 'warm')
+                return { ...base, ...mark, value: `${minutes(c.leftMs)}m left`, valueColor: c.leftMs <= SOON_MS ? C.warn : C.ok };
+            if (c.kind === 'busy')
+                return { ...base, ...mark, value: 'working', valueColor: s.color };
+            if (c.kind === 'cold')
+                return { ...base, ...mark, value: 'cold', valueColor: C.bad };
+            return { ...base, ...mark, value: c.kind === 'compacted' ? 'compacted' : 'no data', valueColor: C.dim };
+        }
+        case 'files': {
+            const n = touchedList().length;
+            const shared = contestedCount();
+            return {
+                ...base,
+                value: n > 0 ? `${n} changed` : 'no changes',
+                ...(n > 0 ? {} : { valueColor: C.dim }),
+                ...(shared > 0 ? { alert: true, mark: { text: `▲${shared}`, color: C.alertInk } } : {}),
+            };
+        }
+        case 'graph': {
+            const b = repo.branch;
+            if (!repo.top)
+                return { ...base, value: 'no repo', valueColor: C.dim };
+            // Com'è messo il branch sul remoto: il nome si legge aprendo la finestra.
+            if (!b)
+                return { ...base, value: 'reading…', valueColor: C.dim };
+            if (b.ahead > 0)
+                return { ...base, value: `↑${b.ahead} to push`, valueColor: C.warn };
+            if (b.behind > 0)
+                return { ...base, value: `↓${b.behind} to pull`, valueColor: C.warn };
+            if (!b.upstream)
+                return { ...base, value: 'local', valueColor: C.dim };
+            return { ...base, value: 'in sync', valueColor: C.ok };
+        }
+        case 'hooks': {
+            const first = hooksInfo()[0]?.text ?? '';
+            return { ...base, value: first || 'none', ...(first.endsWith(' on') ? {} : { valueColor: C.dim }) };
+        }
+        case 'team': {
+            const t = teamTile();
+            return { ...base, value: t.value, ...(t.color ? { valueColor: t.color } : {}) };
+        }
+        case 'vox': {
+            const segs = voxInfo(now);
+            if (segs[0]?.text.startsWith('● rec'))
+                return { ...base, value: '● rec', valueColor: C.bad };
+            if (vox.text.trim() === '')
+                return { ...base, value: 'empty', valueColor: C.dim };
+            if (segs.some(x => x.text === 'reading…'))
+                return { ...base, value: '▶ reading', valueColor: s.color };
+            return { ...base, value: '▶ listen', valueColor: s.color };
+        }
+        case 'synth': {
+            const first = synthInfo()[0]?.text ?? '';
+            const value = first === 'no text in VOX' ? 'no text' : first === 'not written' ? 'none yet' : (first.split(' · ')[0] ?? first);
+            return { ...base, value, ...(/lines?$/.test(value) || value === 'writing…' ? { valueColor: s.color } : { valueColor: C.dim }) };
+        }
+    }
+}
+/**
+ * Gli avvisi sopra la griglia, solo quando chiedono qualcosa: un file che anche
+ * un'altra sessione sta cambiando, una sessione che aspetta una risposta.
+ */
+function alertsNow($) {
+    const shown = new Set(shownSections().map(s => s.id));
+    const out = [];
+    const paths = [...contestedPaths()];
+    if (paths.length > 0 && shown.has('files')) {
+        const name = paths[0].split('/').pop() || paths[0];
+        out.push({
+            key: 'guard',
+            icon: '▲',
+            text: `${name}${paths.length > 1 ? ` and ${paths.length - 1} more are` : ' is'} being edited by two sessions`,
+            color: C.alertInk,
+            ground: C.alertBg,
+            press: () => {
+                openSection('files');
+                if (filesView !== 'guard')
+                    offset.files = 0;
+                filesView = 'guard';
+                redraw($);
+            },
+        });
+    }
+    const waiting = merged().filter(x => isWaiting(x) && x.id !== sessions.selfId);
+    if (waiting.length > 0 && shown.has('sessions'))
+        out.push({
+            key: 'waiting',
+            icon: '◆',
+            text: `${label(waiting[0])}${waiting.length > 1 ? ` and ${waiting.length - 1} more are` : ' is'} waiting for your answer`,
+            color: C.warn,
+            ground: C.waitBg,
+            press: () => {
+                openSection('sessions');
+                redraw($);
+            },
+        });
+    return out;
+}
+/** Usa un'altra palette, e se la ricorda per le sessioni dopo. */
+function setPalette($, id) {
+    const used = usePalette(id);
+    redraw($);
+    void $.store.set(PALETTE_KEY, used).catch(err => $.ui.log(`glassbox: palette not saved: ${err}`));
+}
+/** Passa all'altra vista, e se la ricorda per le sessioni dopo. */
+function setView($, next) {
+    view = next;
+    redraw($);
+    void $.store.set(VIEW_KEY, next).catch(err => $.ui.log(`glassbox: view not saved: ${err}`));
+}
 // Le righe del corpo che ogni sezione occupava all'ultimo disegno: la rotella
 // scorre quella sotto il puntatore.
 let spans = [];
@@ -213,15 +359,17 @@ export const register = (on, options) => {
             if (typeof id === 'string')
                 off.add(id);
         isMenuOpen = false;
+        const savedView = await $.store.get(VIEW_KEY).catch(() => undefined);
+        view = savedView === 'list' ? 'list' : 'grid';
+        usePalette(await $.store.get(PALETTE_KEY).catch(() => undefined));
+        gridOpen = '';
         // VOX e SYNTH: i prompt salvati e dov'è la voce.
-        await startVox($, section => {
-            isOpen[section] = true;
-        }).catch(err => $.ui.log(`glassbox: vox not started: ${err}`));
+        await startVox($, section => openSection(section)).catch(err => $.ui.log(`glassbox: vox not started: ${err}`));
         await $.command
             .register({
             name: COMMAND,
-            description: 'Opens Glassbox on the right: hooks, git, files, what goes into the context and the open sessions (close, sections, team)',
-            argumentHint: '[close|sections|team]',
+            description: 'Opens Glassbox on the right: hooks, git, files, what goes into the context and the open sessions (close, sections, grid, list, palette, team)',
+            argumentHint: '[close|sections|grid|list|palette|team]',
         })
             .catch(err => $.ui.log(`glassbox: /${COMMAND} not registered: ${err}`));
         // La sessione parte subito; il pannello si riempie quando git ha risposto.
@@ -260,6 +408,19 @@ export const register = (on, options) => {
             isMenuOpen = true;
             redraw($);
             return { text: 'Glassbox: choose the sections the pane shows.' };
+        }
+        if (arg === 'palette' || arg.startsWith('palette ')) {
+            const id = arg.slice('palette'.length).trim();
+            if (!id)
+                return { text: `Glassbox palettes: ${PALETTE_IDS.map(p => (p === paletteNow() ? `${p} (in use)` : p)).join(', ')}. /glassbox palette <name> picks one; ≡ sections shows them.` };
+            if (!PALETTE_IDS.includes(id))
+                return { text: `Glassbox has no palette ${id}: ${PALETTE_IDS.join(', ')}.` };
+            setPalette($, id);
+            return { text: `Glassbox: palette ${id}, ${PALETTES[id].label}.` };
+        }
+        if (arg === 'grid' || arg === 'list') {
+            setView($, arg);
+            return { text: arg === 'grid' ? 'Glassbox: the sections as windows in a grid.' : 'Glassbox: the sections one below the other.' };
         }
         const hint = e.presentation.isFullscreen ? '' : ' It is above the prompt for now: /tui fullscreen docks it on the right.';
         const recorded = recordInfo();
@@ -329,12 +490,12 @@ export const register = (on, options) => {
         const voxAct = voxActions($);
         // Un testo o un prompt di VOX e SYNTH in modifica prende il posto di tutte le sezioni.
         if (vox.edit) {
-            const color = (vox.edit.what === 'text' ? vox.edit.target : vox.edit.kind) === 'sintesi' ? SYNTH_COLOR : VOX_COLOR;
+            const color = (vox.edit.what === 'text' ? vox.edit.target : vox.edit.kind) === 'sintesi' ? C.synth : C.vox;
             return safeTree(h(Box, { flexDirection: "column" }, voxEditLines(el, width, bodyRows, vox.edit, color, voxAct)));
         }
         // Il menù delle sezioni prende il posto del pannello.
         if (isMenuOpen) {
-            const items = SECTIONS.map(s => ({ ...s, isOn: !off.has(s.id) }));
+            const items = SECTIONS.map(s => ({ ...s, color: C[s.id], isOn: !off.has(s.id) }));
             const toggle = (id) => {
                 if (off.has(id))
                     off.delete(id);
@@ -347,7 +508,11 @@ export const register = (on, options) => {
                 isMenuOpen = false;
                 redraw($);
             };
-            return safeTree(h(Box, { flexDirection: "column" }, menuLines(el, width, items, toggle, back)));
+            return safeTree(h(Box, { flexDirection: "column" }, menuLines(el, width, items, toggle, back, { current: view, set: v => setView($, v), color: C.accent }, {
+                current: paletteNow(),
+                set: id => setPalette($, id),
+                list: PALETTE_IDS.map(id => ({ id, label: PALETTES[id].label, swatch: GRID.map(s => PALETTES[id].colors[s]) })),
+            })));
         }
         const fileRows = visibleRows();
         const pressFile = (r) => {
@@ -403,7 +568,7 @@ export const register = (on, options) => {
             contextAt = layout;
             doc.offset = clamp(doc.offset, layout.maxTop);
             doc.left = clamp(doc.left, layout.maxLeft);
-            return safeTree(h(Box, { flexDirection: "column" }, contextLines(el, width, layout, INPUT_RAIL, {
+            return safeTree(h(Box, { flexDirection: "column" }, contextLines(el, width, layout, C.turns, {
                 back: () => {
                     closeContext();
                     redraw($);
@@ -440,6 +605,7 @@ export const register = (on, options) => {
             const showInTree = () => {
                 const path = preview.path;
                 closePreview();
+                openSection('files');
                 showView('tree');
                 void reveal($, path).then(() => redraw($));
             };
@@ -447,7 +613,7 @@ export const register = (on, options) => {
                 preview.wrap = !preview.wrap;
                 redraw($);
             };
-            return safeTree(h(Box, { flexDirection: "column" }, previewLines(el, width, layout, FILES_COLOR, { back, showInTree, slide, toggleWrap })));
+            return safeTree(h(Box, { flexDirection: "column" }, previewLines(el, width, layout, C.files, { back, showInTree, slide, toggleWrap })));
         }
         const content = {
             hooks: () => hookLines(inner, hook => void toggleHook($, hook)
@@ -499,6 +665,13 @@ export const register = (on, options) => {
                 sessions.selected = sessions.selected === id ? '' : id;
                 redraw($);
             }, s => jumpTo($, s)),
+            team: () => teamLines(inner, {
+                run: words => void teamCommand($, words)
+                    .then(text => $.ui.toast(text.split('\n')[0] ?? text))
+                    .catch(err => $.ui.toast(`Team: ${err instanceof Error ? err.message : err}`)),
+                isSkipped: team.skipped !== '' && team.skipped === team.current,
+                isExcluded: team.why === 'its project is excluded',
+            }),
             vox: () => voxLines(inner, voxAct),
             synth: () => synthLines(inner, voxAct),
         };
@@ -509,6 +682,7 @@ export const register = (on, options) => {
             turns: turnsInfo,
             // Il gruppo sta sotto il titolo; quando il titolo non c'è, qui.
             sessions: () => [...sessionsInfo(now), ...(bodyRows >= TITLE_MIN_ROWS ? [] : teamInfo())],
+            team: teamHeadInfo,
             vox: () => voxInfo(now),
             synth: synthInfo,
         };
@@ -542,7 +716,7 @@ export const register = (on, options) => {
                     key: 'files-view-guard',
                     label: sharedFiles > 0 ? `guard ${sharedFiles}` : 'guard',
                     active: filesView === 'guard',
-                    ...(sharedFiles > 0 ? { color: GUARD_COLOR } : {}),
+                    ...(sharedFiles > 0 ? { color: C.guard } : {}),
                     press: () => showView('guard'),
                 },
                 ...(filesView === 'tree'
@@ -595,6 +769,7 @@ export const register = (on, options) => {
                 },
             ],
             sessions: [{ key: 'sessions-refresh', label: '↻', dim: true, press: () => void refreshSessionsView($, true) }],
+            team: [{ key: 'team-refresh', label: '↻', dim: true, press: () => void teamCommand($, ['status']).then(() => redraw($), err => $.ui.log(`glassbox: team status: ${err}`)) }],
             vox: voxTools(voxAct),
             synth: synthTools(voxAct),
         };
@@ -602,8 +777,10 @@ export const register = (on, options) => {
         // destra. Da aperta la sezione ha sotto una riga sottile del suo colore. I
         // pulsanti tengono solo la loro parola: il motore inverte tutto quello che
         // hanno dentro, e uno spazio o la barretta lo sposterebbero di lato.
-        const header = (id, title, color) => {
-            const open = isOpen[id];
+        const header = (id, title, color, open = isOpen[id], onTitle = () => {
+            isOpen[id] = !isOpen[id];
+            redraw($);
+        }) => {
             const label = `▌ ${title}`;
             const toolsW = tools[id].reduce((w, t) => w + 1 + len(t.label), 0);
             const room = Math.max(0, width - len(label) - 2 - toolsW - 1);
@@ -621,10 +798,7 @@ export const register = (on, options) => {
                 h(Text, { color: color, dimColor: !open },
                     "\u258C",
                     ' '),
-                h(Button, { key: `section:${id}`, plain: true, label: title, onPress: () => {
-                        isOpen[id] = !isOpen[id];
-                        redraw($);
-                    } },
+                h(Button, { key: `section:${id}`, plain: true, label: title, onPress: onTitle },
                     h(Text, { color: color, dimColor: !open, bold: true }, title)),
                 h(Text, null, '  '),
                 segs.map(s => (h(Text, { color: s.color, dimColor: s.dim, bold: s.bold }, s.text))),
@@ -642,64 +816,117 @@ export const register = (on, options) => {
                     h(Text, { color: color, dimColor: true }, '▔'.repeat(width))),
             ];
         };
-        // Le righe di ogni sezione aperta; quella degli hook prende solo le sue,
-        // le altre si dividono il resto in parti uguali. VOX e SYNTH della loro
-        // parte tengono solo le righe che hanno, e lasciano il resto alle altre.
-        const lines = Object.fromEntries(sections.filter(s => isOpen[s.id]).map(s => [s.id, content[s.id]()]));
-        const headerRows = sections.reduce((n, s) => n + (isOpen[s.id] ? 2 : 1), 0);
-        const hookRows = lines.hooks ? Math.min(HOOK_ROWS, lines.hooks.length) : 0;
-        const shared = sections.filter(s => isOpen[s.id] && s.id !== 'hooks');
-        // In cima il titolo, quando il pannello è alto abbastanza.
-        const title = bodyRows >= TITLE_MIN_ROWS
+        // In cima il titolo, quando il pannello è alto abbastanza: il logo, il
+        // gruppo, grid · list e il menù delle sezioni.
+        const isTall = bodyRows >= TITLE_MIN_ROWS;
+        const title = isTall
             ? titleLines(el, width, version, () => {
                 isMenuOpen = true;
                 redraw($);
-            }, { segs: teamBadge(), label: 'Team', onPress: () => $.ui.toast(teamSummary()) })
+            }, { segs: teamBadge(), label: 'Team', onPress: () => $.ui.toast(teamSummary()) }, { current: view, set: v => setView($, v), color: C.accent })
             : [];
-        const fair = share(Math.max(0, bodyRows - title.length - headerRows - hookRows), shared.length);
-        const compactRows = shared.map((s, i) => (COMPACT.has(s.id) ? Math.min(lines[s.id]?.length ?? 0, fair[i] ?? 0) : undefined));
-        const wide = shared.filter(s => !COMPACT.has(s.id));
-        const spare = share(compactRows.reduce((n, rows, i) => n + (rows === undefined ? 0 : (fair[i] ?? 0) - rows), 0), wide.length);
-        const heights = shared.map((s, i) => compactRows[i] ?? (fair[i] ?? 0) + (spare[wide.indexOf(s)] ?? 0));
-        const out = [...title];
         const nextSpans = [];
-        let row = title.length;
-        // Senza nessuna sezione resta il titolo, e come riaverle.
-        if (sections.length === 0)
-            out.push(h(Box, { key: "sections:none", height: 1, overflow: "hidden" },
-                h(Text, { dimColor: true }, fit(`${INDENT}No section shown: ≡ sections, or /${COMMAND} sections.`, width))));
-        for (const s of sections) {
-            const head = header(s.id, s.title, s.color);
-            out.push(...head);
-            row += head.length;
-            if (!isOpen[s.id])
-                continue;
-            const own = lines[s.id] ?? [];
-            const rows = s.id === 'hooks' ? hookRows : (heights[shared.indexOf(s)] ?? 0);
+        // Le righe di una sezione aperta, `rows` alte a partire dalla riga `at` del
+        // pannello: scorrono con la rotella, con la barretta a destra quando non ci
+        // stanno; le prime possono restare ferme (questa sessione in SESSIONS).
+        const sectionBody = (s, own, rows, at) => {
+            const body = [];
             const max = Math.max(0, own.length - rows);
             if (s.id === 'turns' && turns.follow)
                 offset.turns = max;
             if (s.id === 'files' && filesView === 'tree' && tree.reveal) {
-                const at = fileRows.findIndex(r => r.node.id === tree.reveal);
-                if (at !== -1 && (at < offset.files || at >= offset.files + rows))
-                    offset.files = at - Math.floor(rows / 2);
+                const found = fileRows.findIndex(r => r.node.id === tree.reveal);
+                if (found !== -1 && (found < offset.files || found >= offset.files + rows))
+                    offset.files = found - Math.floor(rows / 2);
                 tree.reveal = '';
             }
             offset[s.id] = clamp(offset[s.id], max);
             const from = offset[s.id];
             // Le prime righe che restano ferme mentre il resto scorre: in SESSIONS, questa sessione.
             const pin = Math.min(s.id === 'sessions' ? sessionsPinned() : s.id === 'vox' ? voxPinned() : s.id === 'synth' ? synthPinned() : 0, rows);
-            nextSpans.push({ id: s.id, from: row, to: row + rows, max });
+            nextSpans.push({ id: s.id, from: at, to: at + rows, max });
             const thumb = Math.max(1, Math.round((rows * rows) / Math.max(1, own.length)));
             const thumbAt = max === 0 ? 0 : Math.round((from / max) * (rows - thumb));
             for (let i = 0; i < rows; i++) {
                 const line = i < pin ? own[i] : own[from + i];
                 const isThumb = i >= thumbAt && i < thumbAt + thumb;
-                out.push(h(Box, { key: `${s.id}:${i}`, flexDirection: "row", height: 1, overflow: "hidden" },
+                body.push(h(Box, { key: `${s.id}:${i}`, flexDirection: "row", height: 1, overflow: "hidden" },
                     h(Text, null, INDENT),
                     h(Box, { width: inner, height: 1, overflow: "hidden" }, line ? line(el) : h(Text, null, " ")),
                     max > 0 ? (h(Text, { color: isThumb ? s.color : undefined, dimColor: !isThumb }, isThumb ? '┃' : '│')) : (h(Text, null, " "))));
             }
+            return body;
+        };
+        const noSection = (h(Box, { key: "sections:none", height: 1, overflow: "hidden" },
+            h(Text, { dimColor: true }, fit(`${INDENT}No section shown: ≡ sections, or /${COMMAND} sections.`, width))));
+        const gap = (key) => (h(Box, { key: key, height: 1 },
+            h(Text, null, " ")));
+        // La griglia: gli avvisi, una finestra per sezione, e sotto quella aperta
+        // con le righe che restano.
+        if (view === 'grid') {
+            if (gridOpen && !sections.some(s => s.id === gridOpen))
+                gridOpen = '';
+            const out = [...title];
+            const alerts = alertsNow($);
+            out.push(...alertLines(el, width, alerts));
+            if (alerts.length > 0 && isTall)
+                out.push(gap('grid:alerts'));
+            if (sections.length === 0)
+                out.push(noSection);
+            const tiles = GRID.flatMap(id => {
+                const s = sections.find(x => x.id === id);
+                return s ? [tileOf(s, now)] : [];
+            });
+            out.push(...gridLines(el, width, tiles, gridOpen, id => {
+                gridOpen = gridOpen === id ? '' : id;
+                redraw($);
+            }, isTall));
+            const s = sections.find(x => x.id === gridOpen);
+            if (tiles.length > 0)
+                out.push(gap('grid:end'));
+            if (!s) {
+                if (tiles.length > 0)
+                    out.push(hintLine(el, width));
+                spans = [];
+                return safeTree(h(Box, { flexDirection: "column" }, out));
+            }
+            out.push(...header(s.id, s.title, s.color, true, () => {
+                gridOpen = '';
+                redraw($);
+            }));
+            const at = out.length;
+            out.push(...sectionBody(s, content[s.id](), Math.max(1, bodyRows - at), at));
+            spans = nextSpans;
+            return safeTree(h(Box, { flexDirection: "column" }, out));
+        }
+        // Le sezioni una sotto l'altra. Le righe di ogni sezione aperta; quella
+        // degli hook prende solo le sue, le altre si dividono il resto in parti
+        // uguali. VOX e SYNTH della loro parte tengono solo le righe che hanno, e
+        // lasciano il resto alle altre. TEAM qui non c'è: lo stato del gruppo sta
+        // sotto il titolo, come prima della griglia.
+        const listed = sections.filter(s => s.id !== 'team');
+        const lines = Object.fromEntries(listed.filter(s => isOpen[s.id]).map(s => [s.id, content[s.id]()]));
+        const headerRows = listed.reduce((n, s) => n + (isOpen[s.id] ? 2 : 1), 0);
+        const hookRows = lines.hooks ? Math.min(HOOK_ROWS, lines.hooks.length) : 0;
+        const shared = listed.filter(s => isOpen[s.id] && s.id !== 'hooks');
+        const fair = share(Math.max(0, bodyRows - title.length - headerRows - hookRows), shared.length);
+        const compactRows = shared.map((s, i) => (COMPACT.has(s.id) ? Math.min(lines[s.id]?.length ?? 0, fair[i] ?? 0) : undefined));
+        const wide = shared.filter(s => !COMPACT.has(s.id));
+        const spare = share(compactRows.reduce((n, rows, i) => n + (rows === undefined ? 0 : (fair[i] ?? 0) - rows), 0), wide.length);
+        const heights = shared.map((s, i) => compactRows[i] ?? (fair[i] ?? 0) + (spare[wide.indexOf(s)] ?? 0));
+        const out = [...title];
+        let row = title.length;
+        // Senza nessuna sezione resta il titolo, e come riaverle.
+        if (listed.length === 0)
+            out.push(noSection);
+        for (const s of listed) {
+            const head = header(s.id, s.title, s.color);
+            out.push(...head);
+            row += head.length;
+            if (!isOpen[s.id])
+                continue;
+            const rows = s.id === 'hooks' ? hookRows : (heights[shared.indexOf(s)] ?? 0);
+            out.push(...sectionBody(s, lines[s.id] ?? [], rows, row));
             row += rows;
         }
         spans = nextSpans;

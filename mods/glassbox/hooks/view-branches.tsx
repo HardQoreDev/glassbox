@@ -5,10 +5,11 @@
 // branch già uniti e un clic li elenca.
 import type { RenderElement } from 'claude-code'
 
+import { C } from './palette'
 import { since } from './branches'
 import type { BranchInfo, Sync } from './branches'
 import { repo } from './repo'
-import { ACCENT, SELECTED_BG, fit, len } from './ui'
+import { SELECTED_BG, fit, len } from './ui'
 import type { Els, Line } from './ui'
 import { emptyLines } from './view-graph'
 
@@ -160,7 +161,7 @@ export function branchLines(width: number, now: number, select: (ref: string) =>
       <el.Box key={`b:${b.ref}`} flexDirection="row" height={1} overflow="hidden" backgroundColor={isSelected ? SELECTED_BG : undefined}>
         <el.Text dimColor>{prefix}</el.Text>
         <el.Button key={`branch:${b.ref}`} plain label={b.name} onPress={() => select(b.ref)}>
-          <el.Text color={b.isCurrent ? ACCENT : undefined} bold={b.isCurrent || isTrunk}>
+          <el.Text color={b.isCurrent ? C.link : undefined} bold={b.isCurrent || isTrunk}>
             {`${mark}${name}`}
           </el.Text>
         </el.Button>

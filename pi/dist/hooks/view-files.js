@@ -4,12 +4,12 @@ import { h, Fragment } from '../../src/jsx.ts'
 // l'albero a cartelle disegnato come in filetree (hooks/register.tsx,
 // `rowSpec`): colore e lettera dello stato git, conteggi delle cartelle, righe
 // aggiunte e tolte, i file toccati da Claude accesi.
+import { C } from './palette';
 import { tree } from './files';
 import { repo } from './repo';
 import { touchedList } from './touched';
 import { SELECTED_BG, fit, len } from './ui';
 import { ACCENT, ADD_COLOR, DEL_COLOR, GIT_COLOR, TONES, URGENT, dirname, underAny } from './vendor/filetree';
-import { GUARD_COLOR } from './view-guard';
 const countSegs = (c) => {
     if (!c)
         return [];
@@ -78,10 +78,10 @@ export function touchedLines(width, now, press, open, contested = new Set()) {
         const pad = ' '.repeat(Math.max(0, width - 2 - len(dir) - len(shownName) - len(plus) - len(minus) - 1 - len(OPEN)));
         const flash = tree.flash.get(t.path);
         const isShared = contested.has(t.path);
-        const lit = flash !== undefined && flash.until > now ? TONES[flash.tone] : isShared ? GUARD_COLOR : undefined;
+        const lit = flash !== undefined && flash.until > now ? TONES[flash.tone] : isShared ? C.guard : undefined;
         const mark = isShared ? '▲ ' : t.isNew ? '+ ' : '● ';
         return el => (h(el.Box, { key: `t:${t.path}`, flexDirection: "row", height: 1, overflow: "hidden" },
-            h(el.Text, { color: isShared ? GUARD_COLOR : t.isNew ? ADD_COLOR : GIT_COLOR.M, bold: isShared }, mark),
+            h(el.Text, { color: isShared ? C.guard : t.isNew ? ADD_COLOR : GIT_COLOR.M, bold: isShared }, mark),
             h(el.Button, { key: `touched:${t.path}`, plain: true, label: rel, onPress: () => press(t) },
                 h(el.Text, { dimColor: true }, dir),
                 h(el.Text, { color: lit, bold: lit !== undefined }, shownName)),

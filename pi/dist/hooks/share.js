@@ -1,7 +1,7 @@
 import { host } from './host';
 import { isRecording, recordDir, recordInfo, recordSettled, recordVersion, rootOf } from './record';
+import { C } from './palette';
 import { redraw } from './ui';
-export const TEAM_COLOR = '#7ee0a1';
 export const team = {
     status: undefined,
     // La sessione da non condividere: detto a mano, o letto dal suo share.json. Dopo
@@ -191,7 +191,7 @@ async function whyNot($) {
     return '';
 }
 /** In che gruppo si è, e se questa sessione ci finisce. */
-function teamState() {
+export function teamState() {
     const s = team.status;
     if (!s)
         return 'unknown';
@@ -215,7 +215,7 @@ export function teamBadge() {
         return [{ text: '⇪ no team', dim: true }];
     return [
         { text: '⇪ team ', dim: state !== 'failed', ...(state === 'failed' ? { color: 'red' } : {}) },
-        { text: team.status.team ?? '?', color: TEAM_COLOR, bold: state === 'shared' },
+        { text: team.status.team ?? '?', color: C.team, bold: state === 'shared' },
         state === 'failed' ? { text: ' · push failed', color: 'red' } : { text: ` · ${state}`, dim: true },
     ];
 }
@@ -238,7 +238,7 @@ export function teamSummary() {
 export function teamInfo() {
     return [{ text: ' · ', dim: true }, ...teamBadge()];
 }
-const when = (iso) => (iso ? iso.slice(0, 16).replace('T', ' ') : '');
+export const when = (iso) => (iso ? iso.slice(0, 16).replace('T', ' ') : '');
 /** Lo stato del gruppo in poche righe, per /glassbox team. */
 async function describe($) {
     const s = await refreshTeam($);

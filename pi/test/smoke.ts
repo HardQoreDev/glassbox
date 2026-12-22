@@ -25,9 +25,17 @@ function layoutChecks() {
     h('Box', { height: 1, overflow: 'hidden' }, h('Text', null, 'x'.repeat(100))),
     h('Box', { flexDirection: 'row', height: 3 }, h('Box', { width: 10, height: 3 }, h('Code', { source: '@@ a\n+uno\n-due', format: 'diff' })), h('Box', { flexDirection: 'column', width: 1, height: 3 }, h('Text', null, '│'), h('Text', null, '│'), h('Text', null, '│'))),
     h('Box', { flexDirection: 'row' }, h('Text', null, '  '), h('Input', { key: 'field', value: 'testo', rows: 2 })),
+    // Una fila della griglia: finestre larghe fisse, con il loro sfondo, che si cliccano.
+    h(
+      'Box',
+      { flexDirection: 'row', height: 1, overflow: 'hidden' },
+      h('Box', { width: 10, height: 1, overflow: 'hidden', backgroundColor: '#16302a' }, h('Button', { key: 'tile:files', plain: true, onPress: () => pressed++ }, h('Text', { color: '#e6edf3', backgroundColor: '#16302a', bold: true }, ' FILES'))),
+      h('Text', null, ' '),
+      h('Box', { width: 10, height: 1, overflow: 'hidden', backgroundColor: '#1d2733' }, h('Button', { key: 'tile:graph', plain: true, onPress: () => undefined }, h('Text', { backgroundColor: '#1d2733' }, ' GIT'))),
+    ),
   )
   const lines = layout(tree, 40, 'truecolor')
-  check('una riga per elemento, tre per il blocco', lines.length === 7, lines.length)
+  check('una riga per elemento, tre per il blocco', lines.length === 8, lines.length)
   check('il titolo', plain(lines[0]!.text) === '▌ GIT  main', plain(lines[0]!.text))
   check('il pulsante del titolo si clicca dove è scritto', lines[0]!.regions[0]?.x0 === 2 && lines[0]!.regions[0]?.x1 === 5, lines[0]!.regions)
   lines[0]!.regions[0]?.button.press()
@@ -37,6 +45,10 @@ function layoutChecks() {
   check('codice e scorrimento fianco a fianco', plain(lines[4]!.text) === '+uno      │', plain(lines[4]!.text))
   check('il campo di testo', lines[6]!.field?.key === 'field' && lines[6]!.field.x === 2 && lines[6]!.field.width === 38, lines[6]!.field)
   check('il pulsante con il fuoco è invertito', layout(tree, 40, 'truecolor', 'title')[0]!.text.includes('\x1b[7m'))
+  const grid = lines[7]!
+  check('le finestre della griglia restano larghe quanto devono', plain(grid.text).startsWith(`${' FILES'.padEnd(10)} ${' GIT'.padEnd(10)}`), plain(grid.text))
+  check('la finestra ha il suo sfondo', grid.text.includes('\x1b[48;2;22;48;42m'), grid.text)
+  check('la seconda finestra si clicca dov\'è', grid.regions.some(r => r.x0 === 11), grid.regions)
 }
 
 export default function (pi: any) {

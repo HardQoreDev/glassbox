@@ -1,11 +1,12 @@
 import { h, Fragment } from '../../src/jsx.ts'
+import { C } from './palette';
 import { repo } from './repo';
-import { ACCENT, SELECTED_BG, ago, fit, len } from './ui';
+import { SELECTED_BG, ago, fit, len } from './ui';
 // I colori delle corsie, nell'ordine in cui le apre il grafo (quelli di VS Code).
 export const LANES = ['#59a4f9', '#ffb000', '#dc267f', '#40b0a6', '#b66dff', '#fe6100', '#a4c639', '#e5c07b'];
 const REMOTE_BG = '#b180d7';
 const DARK = '#1e1e1e';
-const lane = (i) => LANES[i % LANES.length] ?? ACCENT;
+const lane = (i) => LANES[i % LANES.length] ?? C.link;
 export const graph = { selected: '' };
 // I nomi dei primi `most` branch del commit, ognuno in `room` colonne.
 const badgesOf = (row, room, most) => {
@@ -59,7 +60,7 @@ export const graphInfo = () => {
     if (!b)
         return [];
     return [
-        { text: b.head, color: ACCENT },
+        { text: b.head, color: C.link },
         ...(b.ahead > 0 ? [{ text: ` ↑${b.ahead}`, color: '#40b0a6' }] : []),
         ...(b.behind > 0 ? [{ text: ` ↓${b.behind}`, color: '#59a4f9' }] : []),
     ];

@@ -3,6 +3,7 @@
 // titolo i comandi, fermi mentre le righe scorrono: `◂ ▸` cambiano il numero
 // di righe, fast | deep scelgono chi scrive (Haiku, o un fork della sessione),
 // `prompt` apre il prompt e i suoi parametri, `edit` modifica la sintesi.
+import { C } from './palette'
 import { host } from './host'
 import type { Line } from './ui'
 import { outputOf, vox } from './vox'
@@ -11,14 +12,12 @@ import { cleanForSpeech, countWords, listenTime } from './vox-text'
 import { VOX_RED, chip, flowLines, playTool, rewriteParts, textLines, writing } from './view-vox'
 import type { HeaderTool, Seg } from './view-vox'
 
-export const SYNTH_COLOR = '#fb923c'
-
 let pinned = 0
 export const synthPinned = (): number => pinned
 
 /** Il testo accanto al titolo: quante righe, chi le ha scritte e in quanto, quanto dura l'ascolto. */
 export function synthInfo(): Seg[] {
-  if (vox.busy === 'sintesi') return [{ text: 'writing…', color: SYNTH_COLOR }]
+  if (vox.busy === 'sintesi') return [{ text: 'writing…', color: C.synth }]
   const out = outputOf('sintesi')
   if (!out) return [{ text: vox.text.trim() === '' ? 'no text in VOX' : 'not written', dim: true }]
   const n = out.text.split('\n').filter(l => l.trim() !== '').length
@@ -34,8 +33,8 @@ export function synthTools(a: VoxActions): HeaderTool[] {
 export function synthLines(width: number, a: VoxActions): Line[] {
   const out = outputOf('sintesi')
   const bar = flowLines('synth:bar', width, [
-    ...rewriteParts('sintesi', SYNTH_COLOR, a),
-    ...(out && out.text.trim() !== '' ? [chip('synth-edit', 'edit', false, SYNTH_COLOR, () => a.editText('sintesi'))] : []),
+    ...rewriteParts('sintesi', C.synth, a),
+    ...(out && out.text.trim() !== '' ? [chip('synth-edit', 'edit', false, C.synth, () => a.editText('sintesi'))] : []),
   ])
   pinned = bar.length
   const lines: Line[] = [...bar]

@@ -248,7 +248,11 @@ export function fakeEngine(on: On, opened: string[] = []) {
     COMPLETE.prompts.push(String(e.prompt))
     return { value: { isAnswered: true, text: COMPLETE.text, usage: {} } } as never
   })
-  on('store.get', (_, e) => ({ value: STORE[String((e as { key?: string }).key)] }) as never)
+  // La vista salvata: i test di prima guardano le sezioni una sotto l'altra; quelli della griglia la scelgono.
+  on('store.get', (_, e) => {
+    const key = String((e as { key?: string }).key)
+    return { value: key in STORE ? STORE[key] : key === 'view' ? 'list' : undefined } as never
+  })
   on('store.set', (_, e) => {
     const { key, value } = e as unknown as { key: string; value: unknown }
     STORE[key] = value
