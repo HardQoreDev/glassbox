@@ -4,6 +4,7 @@
 // legenda e i blocchi di un turno aperto aprono quello che entra nel
 // contesto; la tendina `stats` mostra in cima, in cinque viste, i numeri e i
 // consigli per tenere il contesto snello.
+import { C } from './palette'
 import type { Kind } from './anatomy'
 import { partAt, partOf, sentMessages } from './context'
 import type { Focus, Part } from './context'
@@ -27,7 +28,6 @@ const STYLE: Record<BlockKind, { icon: string; bg: string; fg: string }> = {
   tool_use: { icon: '⚒', bg: '#5e5e5e', fg: INK },
   truncated: { icon: '✂', bg: '#2b2b2b', fg: '#9a9a9a' },
 }
-export const INPUT_RAIL = '#a78bfa'
 const OUTPUT_RAIL = '#8c8c8c'
 const BAR = { system: '#2e1f4d', history: '#5b3fa0', added: '#a78bfa', output: '#9a9a9a', free: '#3a3a3a' }
 // Le voci della legenda: il pezzo del contesto che aprono e il loro colore.
@@ -84,7 +84,7 @@ export function statsLines(width: number, act: StatsActions): Line[] {
   const tab = turns.statsTab
   const lines: Line[] = []
   const title = (text: string): Line => el => (
-    <el.Text color={INPUT_RAIL} bold>
+    <el.Text color={C.turns} bold>
       {fit(text, width)}
     </el.Text>
   )
@@ -97,7 +97,7 @@ export function statsLines(width: number, act: StatsActions): Line[] {
       {TABS.flatMap((id, i) => [
         ...(i ? [<el.Text>{'  '}</el.Text>] : []),
         <el.Button key={`stats-tab:${id}`} plain label={`stats: ${id}`} onPress={() => act.pick(id)}>
-          <el.Text color={id === tab ? INPUT_RAIL : undefined} bold={id === tab} underline={id === tab} dimColor={id !== tab}>
+          <el.Text color={id === tab ? C.turns : undefined} bold={id === tab} underline={id === tab} dimColor={id !== tab}>
             {id}
           </el.Text>
         </el.Button>,
@@ -239,7 +239,7 @@ export function statsLines(width: number, act: StatsActions): Line[] {
     }
     ownTips()
   }
-  lines.push(el => <el.Text color={INPUT_RAIL} dimColor>{'─'.repeat(width)}</el.Text>)
+  lines.push(el => <el.Text color={C.turns} dimColor>{'─'.repeat(width)}</el.Text>)
   return lines
 }
 
@@ -342,7 +342,7 @@ export function turnLines(width: number, act: TurnActions): Line[] {
       prompt = t.prompt
       const text = fit(`❯ ${t.prompt ? oneLine(t.prompt) : '(continuation)'}`, width)
       lines.push(el => (
-        <el.Text color={INPUT_RAIL} bold>
+        <el.Text color={C.turns} bold>
           {text}
         </el.Text>
       ))
@@ -357,7 +357,7 @@ export function turnLines(width: number, act: TurnActions): Line[] {
     const label = fit(`#${t.n} ${gist(t)}`, labelW)
     const fill = cell('', labelW - len(label))
     const mark = t.status === 'failed' ? '✗' : isOpen ? '▾' : '▸'
-    const markColor = t.status === 'failed' ? 'red' : t === turns.live ? 'yellow' : INPUT_RAIL
+    const markColor = t.status === 'failed' ? 'red' : t === turns.live ? 'yellow' : C.turns
     lines.push(el => (
       <el.Box key={`t:${t.n}`} flexDirection="row" height={1} overflow="hidden">
         <el.Text color={markColor}>{`${mark} `}</el.Text>
@@ -375,8 +375,8 @@ export function turnLines(width: number, act: TurnActions): Line[] {
     if (!isOpen) continue
     const w = width - 4
     const cached = t.cacheRead ? ` · ${fmtTokens(t.cacheRead)} cached` : ''
-    lines.push(title(t.input !== undefined ? `INPUT  ${fmtTokens(t.input)}${cached}` : 'INPUT  sending…', INPUT_RAIL))
-    inputStack(l, t).forEach((b, i) => lines.push(chip(t, b, `chip:${t.n}:in:${i}`, w, INPUT_RAIL)))
+    lines.push(title(t.input !== undefined ? `INPUT  ${fmtTokens(t.input)}${cached}` : 'INPUT  sending…', C.turns))
+    inputStack(l, t).forEach((b, i) => lines.push(chip(t, b, `chip:${t.n}:in:${i}`, w, C.turns)))
     lines.push(
       title(
         t.status === 'streaming' ? 'OUTPUT  streaming…' : t.output !== undefined ? `OUTPUT  +${fmtTokens(t.output)}` : 'OUTPUT  none',

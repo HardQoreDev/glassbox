@@ -8,6 +8,7 @@
 // velocità della voce.
 import type { RenderElement } from 'claude-code'
 
+import { C } from './palette'
 import { host } from './host'
 import { fit, len } from './ui'
 import type { Els, Line } from './ui'
@@ -16,7 +17,6 @@ import type { VoxActions } from './vox'
 import { isArmed } from './vox-clip'
 import { cleanForSpeech, countWords, listenTime, wrap } from './vox-text'
 
-export const VOX_COLOR = '#f472b6'
 export const VOX_RED = '#f87171'
 
 export type Seg = { text: string; color?: string; dim?: boolean; bold?: boolean }
@@ -112,8 +112,8 @@ export function voxInfo(now = Date.now()): Seg[] {
   const armed = isArmed()
   const rec: Seg[] = armed ? [{ text: `● rec ${armLeft(now)}s`, color: VOX_RED, bold: true }, { text: ' · ', dim: true }] : []
   if (vox.text.trim() === '') return [...rec, { text: armed ? (vox.mode === 'append' ? 'every copy is added' : 'select a text') : 'empty', dim: true }]
-  if (isReading('vox')) return [...rec, { text: 'reading…', color: VOX_COLOR }]
-  if (vox.busy === 'prosa') return [...rec, { text: 'writing…', color: VOX_COLOR }]
+  if (isReading('vox')) return [...rec, { text: 'reading…', color: C.vox }]
+  if (vox.busy === 'prosa') return [...rec, { text: 'writing…', color: C.vox }]
   const words = countWords(cleanForSpeech(shownText('vox'))) || sourceWords()
   return [...rec, { text: `${vox.source === 'reply' ? 'last reply' : 'copied'} · ${words} words · ${listenTime(words, vox.speed)}`, dim: true }]
 }
@@ -152,10 +152,10 @@ export function voxLines(width: number, a: VoxActions): Line[] {
   const shown = shownText('vox')
   const speed = ` ${vox.speed.toFixed(1)}× `
   const bar = flowLines('vox:bar', width, [
-    group(chip('vox-view-raw', 'raw', vox.view === 'raw', VOX_COLOR, () => a.show('raw')), word(' | '), chip('vox-view-prosa', 'prose', vox.view === 'prosa', VOX_COLOR, () => a.show('prosa'))),
-    ...(vox.view === 'prosa' ? rewriteParts('prosa', VOX_COLOR, a) : []),
-    ...(shown.trim() !== '' ? [chip('vox-edit', 'edit', false, VOX_COLOR, () => a.editText(vox.view))] : []),
-    group(chip('vox-slower', '−', false, VOX_COLOR, () => a.speed(-0.1)), word(speed), chip('vox-faster', '+', false, VOX_COLOR, () => a.speed(0.1))),
+    group(chip('vox-view-raw', 'raw', vox.view === 'raw', C.vox, () => a.show('raw')), word(' | '), chip('vox-view-prosa', 'prose', vox.view === 'prosa', C.vox, () => a.show('prosa'))),
+    ...(vox.view === 'prosa' ? rewriteParts('prosa', C.vox, a) : []),
+    ...(shown.trim() !== '' ? [chip('vox-edit', 'edit', false, C.vox, () => a.editText(vox.view))] : []),
+    group(chip('vox-slower', '−', false, C.vox, () => a.speed(-0.1)), word(speed), chip('vox-faster', '+', false, C.vox, () => a.speed(0.1))),
   ])
   pinned = bar.length
   const lines: Line[] = [...bar]

@@ -1,4 +1,11 @@
 import { h, Fragment } from '../../src/jsx.ts'
+// La sezione in basso: il disegno di turn-inspector (claude-code-templates,
+// hooks/turn-inspector.tsx) spezzato in righe, perché la sezione ne mostra
+// solo quante ne stanno. Input in viola, output in grigio. Le voci della
+// legenda e i blocchi di un turno aperto aprono quello che entra nel
+// contesto; la tendina `stats` mostra in cima, in cinque viste, i numeri e i
+// consigli per tenere il contesto snello.
+import { C } from './palette';
 import { partAt, partOf, sentMessages } from './context';
 import { recordInfo } from './record';
 import { TABS, statsOf } from './stats';
@@ -16,7 +23,6 @@ const STYLE = {
     tool_use: { icon: '⚒', bg: '#5e5e5e', fg: INK },
     truncated: { icon: '✂', bg: '#2b2b2b', fg: '#9a9a9a' },
 };
-export const INPUT_RAIL = '#a78bfa';
 const OUTPUT_RAIL = '#8c8c8c';
 const BAR = { system: '#2e1f4d', history: '#5b3fa0', added: '#a78bfa', output: '#9a9a9a', free: '#3a3a3a' };
 // Le voci della legenda: il pezzo del contesto che aprono e il loro colore.
@@ -63,14 +69,14 @@ export function statsLines(width, act) {
         s.rows.flow.push({ label: 'recorded', value: `${recorded.requests} request${recorded.requests === 1 ? '' : 's'} · ${bytesText(recorded.bytes)} on disk` });
     const tab = turns.statsTab;
     const lines = [];
-    const title = (text) => el => (h(el.Text, { color: INPUT_RAIL, bold: true }, fit(text, width)));
+    const title = (text) => el => (h(el.Text, { color: C.turns, bold: true }, fit(text, width)));
     const note = (text) => wrapText(text, Math.max(8, width)).forEach(t => lines.push(el => h(el.Text, { dimColor: true, italic: true }, t)));
     // Le viste, con un punto dove c'è un avviso.
     const warned = new Set(s.tips.filter(t => t.level === 'warn').map(t => t.tab));
     lines.push(el => (h(el.Box, { key: "stats:tabs", flexDirection: "row", height: 1, overflow: "hidden" }, TABS.flatMap((id, i) => [
         ...(i ? [h(el.Text, null, '  ')] : []),
         h(el.Button, { key: `stats-tab:${id}`, plain: true, label: `stats: ${id}`, onPress: () => act.pick(id) },
-            h(el.Text, { color: id === tab ? INPUT_RAIL : undefined, bold: id === tab, underline: id === tab, dimColor: id !== tab }, id)),
+            h(el.Text, { color: id === tab ? C.turns : undefined, bold: id === tab, underline: id === tab, dimColor: id !== tab }, id)),
         ...(warned.has(id) ? [h(el.Text, { color: LEVEL.warn.color }, "\u2022")] : []),
     ]))));
     const statRows = (list) => {
@@ -186,7 +192,7 @@ export function statsLines(width, act) {
         }
         ownTips();
     }
-    lines.push(el => h(el.Text, { color: INPUT_RAIL, dimColor: true }, '─'.repeat(width)));
+    lines.push(el => h(el.Text, { color: C.turns, dimColor: true }, '─'.repeat(width)));
     return lines;
 }
 export function turnLines(width, act) {
@@ -252,7 +258,7 @@ export function turnLines(width, act) {
         if (t.step === 0 || t.prompt !== prompt) {
             prompt = t.prompt;
             const text = fit(`❯ ${t.prompt ? oneLine(t.prompt) : '(continuation)'}`, width);
-            lines.push(el => (h(el.Text, { color: INPUT_RAIL, bold: true }, text)));
+            lines.push(el => (h(el.Text, { color: C.turns, bold: true }, text)));
         }
         const isOpen = turns.expanded.has(t.n);
         const after = contextAfter(t);
@@ -263,7 +269,7 @@ export function turnLines(width, act) {
         const label = fit(`#${t.n} ${gist(t)}`, labelW);
         const fill = cell('', labelW - len(label));
         const mark = t.status === 'failed' ? '✗' : isOpen ? '▾' : '▸';
-        const markColor = t.status === 'failed' ? 'red' : t === turns.live ? 'yellow' : INPUT_RAIL;
+        const markColor = t.status === 'failed' ? 'red' : t === turns.live ? 'yellow' : C.turns;
         lines.push(el => (h(el.Box, { key: `t:${t.n}`, flexDirection: "row", height: 1, overflow: "hidden" },
             h(el.Text, { color: markColor }, `${mark} `),
             h(el.Button, { key: `turn:${t.n}`, plain: true, dimColor: !isOpen && t !== turns.live, label: label, onPress: () => toggle(t.n) }),
@@ -274,8 +280,8 @@ export function turnLines(width, act) {
             continue;
         const w = width - 4;
         const cached = t.cacheRead ? ` · ${fmtTokens(t.cacheRead)} cached` : '';
-        lines.push(title(t.input !== undefined ? `INPUT  ${fmtTokens(t.input)}${cached}` : 'INPUT  sending…', INPUT_RAIL));
-        inputStack(l, t).forEach((b, i) => lines.push(chip(t, b, `chip:${t.n}:in:${i}`, w, INPUT_RAIL)));
+        lines.push(title(t.input !== undefined ? `INPUT  ${fmtTokens(t.input)}${cached}` : 'INPUT  sending…', C.turns));
+        inputStack(l, t).forEach((b, i) => lines.push(chip(t, b, `chip:${t.n}:in:${i}`, w, C.turns)));
         lines.push(title(t.status === 'streaming' ? 'OUTPUT  streaming…' : t.output !== undefined ? `OUTPUT  +${fmtTokens(t.output)}` : 'OUTPUT  none', OUTPUT_RAIL));
         t.answer.forEach((b, i) => lines.push(chip(t, b, `chip:${t.n}:out:${i}`, w, OUTPUT_RAIL)));
         const meta = [t.model, t.stopReason ?? '', t.isCompacted ? 'compacted before this turn' : ''].filter(Boolean).join(' · ');

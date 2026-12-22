@@ -10,11 +10,11 @@ import { h, Fragment } from '../../src/jsx.ts'
 // sul nome porta herdr sul pane della sessione; ▸ in fondo apre sotto la
 // cartella, cosa costa tornarci e il comando per riprenderla (fuori da herdr,
 // o per questa sessione, lo fa anche il clic sul nome).
+import { C } from './palette';
 import { host } from './host';
 import { keep } from './keepwarm';
 import { CACHE_TTL_MS, RELOAD_FACTOR, SOON_MS, agentsOf, cacheOf, counts, isHeavy, isWaiting, label, merged, minutes, ordered, refreshedAt, selfSession, sessions, span, tokens } from './sessions';
 import { SELECTED_BG, fit, len, wrapText } from './ui';
-export const SESSIONS_COLOR = '#22d3ee';
 const WARM = '#4ade80';
 const SOON = '#f0b429';
 const RELOAD = '#f87171';
@@ -143,7 +143,7 @@ export function sessionLines(width, now, select, jump) {
         const sizeColor = c.kind === 'cold' && isHeavy(s) ? RELOAD : undefined;
         const press = canJump(s) ? () => jump(s) : () => select(s.id);
         lines.push(el => (h(el.Box, { key: `s:${s.id}`, flexDirection: "row", height: 1, overflow: "hidden", backgroundColor: isSelected ? SELECTED_BG : undefined },
-            h(el.Text, { color: SESSIONS_COLOR }, isSelf ? '▌' : ' '),
+            h(el.Text, { color: C.sessions }, isSelf ? '▌' : ' '),
             h(el.Button, { key: `session:${s.id}`, plain: true, label: label(s), onPress: press },
                 h(el.Text, { bold: isSelf },
                     h(el.Text, { color: mark.color, dimColor: mark.dim },
@@ -151,7 +151,7 @@ export function sessionLines(width, now, select, jump) {
                         ' '),
                     isSelf
                         ? [
-                            h(el.Text, { key: "this", color: SESSIONS_COLOR, bold: true }, "this"),
+                            h(el.Text, { key: "this", color: C.sessions, bold: true }, "this"),
                             h(el.Text, { key: "dot", dimColor: true }, ' · '),
                         ]
                         : [],

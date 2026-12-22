@@ -1,7 +1,8 @@
 import { h, Fragment } from '../../src/jsx.ts'
+import { C } from './palette';
 import { since } from './branches';
 import { repo } from './repo';
-import { ACCENT, SELECTED_BG, fit, len } from './ui';
+import { SELECTED_BG, fit, len } from './ui';
 import { emptyLines } from './view-graph';
 const AHEAD = '#40b0a6';
 const BEHIND = '#ffb000';
@@ -135,7 +136,7 @@ export function branchLines(width, now, select, toggleMerged) {
         lines.push(el => (h(el.Box, { key: `b:${b.ref}`, flexDirection: "row", height: 1, overflow: "hidden", backgroundColor: isSelected ? SELECTED_BG : undefined },
             h(el.Text, { dimColor: true }, prefix),
             h(el.Button, { key: `branch:${b.ref}`, plain: true, label: b.name, onPress: () => select(b.ref) },
-                h(el.Text, { color: b.isCurrent ? ACCENT : undefined, bold: b.isCurrent || isTrunk }, `${mark}${name}`)),
+                h(el.Text, { color: b.isCurrent ? C.link : undefined, bold: b.isCurrent || isTrunk }, `${mark}${name}`)),
             h(el.Text, null, pad),
             segEls(el, vs),
             segEls(el, right))));

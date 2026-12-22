@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { PANE, SESSIONS, STORE, TEAM, fakeEngine, oneTurn, sessionsOut, settle, start } from './engine'
+import { GUARD, PANE, SESSIONS, STORE, TEAM, fakeEngine, oneTurn, sessionsOut, settle, start } from './engine'
 
 const TILES = ['turns', 'sessions', 'files', 'graph', 'hooks', 'team', 'vox', 'synth']
 const JOINED = JSON.stringify({ joined: true, team: 'orbit', repo: 'acme/sessions', handle: 'ada', joinedAt: '2000-01-01T00:00:00.000Z', exclude: [] })
@@ -150,5 +150,76 @@ describe('la griglia', () => {
     expect(await ui.find({ key: 'team-share' })).toBeDefined()
     TEAM.status = '{"joined": false}'
     await ui.unmount()
+  })
+
+  test('anche sul desktop: le finestre si aprono e si chiudono', { timeoutMs: 20_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    delete STORE.sections
+    fakeEngine(on, [])
+    await start($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    for (const id of TILES) expect(await ui.find({ key: `tile:${id}` })).toBeDefined()
+    await ui.press({ key: 'tile:hooks' })
+    await ui.redraw()
+    expect(await ui.find({ key: 'section:hooks' })).toBeDefined()
+    await ui.press({ key: 'tile:hooks:value' })
+    await ui.redraw()
+    expect(await ui.find({ key: 'section:hooks' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('la finestra aperta scorre con la rotella, e questa sessione resta in cima', { timeoutMs: 20_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    delete STORE.sections
+    fakeEngine(on, [])
+    await start($)
+    await settle()
+    // Senza titolo: due file di finestre, una riga vuota, il titolo di SESSIONS e
+    // la sua riga, e tre righe per le sessioni dalla riga 7.
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, scroll: { offset: 0, bodyRows: 10 } } })
+    await ui.press({ key: 'tile:sessions' })
+    await ui.redraw()
+    expect(await ui.find({ key: 'session:s1' })).toBeDefined()
+    expect(await ui.find({ key: 'session:busy1' })).toBeDefined()
+    const wheel = (by: number, row?: number) =>
+      $.ui.scroll({ component: 'Pane', requestId: 'glassbox', offset: 0, by, bodyRows: 10, contentRows: 10, origin: { kind: 'person' }, ...(row === undefined ? {} : { pointer: { column: 10, row } }) })
+    await wheel(1, 8)
+    await ui.redraw()
+    expect(await ui.find({ key: 'session:s1' })).toBeDefined()
+    expect(await ui.find({ key: 'session:busy1' })).toBeUndefined()
+    await wheel(5)
+    await ui.redraw()
+    expect(await ui.find({ key: 'session:cold2' })).toBeDefined()
+    expect(await ui.find({ key: 'session:s1' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('un file che anche un’altra sessione sta cambiando: un avviso apre FILES su guard', { timeoutMs: 20_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    delete STORE.sections
+    const now = Date.now()
+    const saved = SESSIONS.out
+    const out = JSON.parse(sessionsOut(now)) as { sessions: { id: string; writes?: [string, number][] }[] }
+    out.sessions.find(s => s.id === 's1')!.writes = [['/r/src/app.ts', now - 3 * 60_000]]
+    out.sessions.find(s => s.id === 'busy1')!.writes = [['/r/src/app.ts', now - 2 * 60_000]]
+    SESSIONS.out = JSON.stringify(out)
+    GUARD.commits['app.ts'] = String(Math.floor((now - 3_600_000) / 1000))
+    try {
+      fakeEngine(on, [])
+      await start($)
+      await settle()
+      await settle()
+      const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      expect((await ui.find({ key: 'alert:guard' }))?.text).toContain('app.ts is being edited by two sessions')
+      expect((await ui.find({ key: 'tile:files' }))?.text).toContain('▲1')
+      await ui.press({ key: 'alert:guard' })
+      await ui.redraw()
+      expect(await ui.find({ key: 'section:files' })).toBeDefined()
+      expect(await ui.find({ key: 'guard:/r/src/app.ts' })).toBeDefined()
+      await ui.unmount()
+    } finally {
+      SESSIONS.out = saved
+      delete GUARD.commits['app.ts']
+    }
   })
 })

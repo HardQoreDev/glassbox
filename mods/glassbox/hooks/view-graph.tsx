@@ -2,9 +2,10 @@
 // per commit. Un clic su un commit apre sotto di lui hash, autore e data.
 import type { RenderElement } from 'claude-code'
 
+import { C } from './palette'
 import type { GraphRow } from './graph'
 import { repo } from './repo'
-import { ACCENT, SELECTED_BG, ago, fit, len } from './ui'
+import { SELECTED_BG, ago, fit, len } from './ui'
 import type { Els, Line } from './ui'
 
 // I colori delle corsie, nell'ordine in cui le apre il grafo (quelli di VS Code).
@@ -12,7 +13,7 @@ export const LANES = ['#59a4f9', '#ffb000', '#dc267f', '#40b0a6', '#b66dff', '#f
 const REMOTE_BG = '#b180d7'
 const DARK = '#1e1e1e'
 
-const lane = (i: number): string => LANES[i % LANES.length] ?? ACCENT
+const lane = (i: number): string => LANES[i % LANES.length] ?? C.link
 
 export const graph = { selected: '' }
 
@@ -88,7 +89,7 @@ export const graphInfo = (): { text: string; color?: string; dim?: boolean }[] =
   if (!repo.top) return [{ text: 'no repo', dim: true }]
   if (!b) return []
   return [
-    { text: b.head, color: ACCENT },
+    { text: b.head, color: C.link },
     ...(b.ahead > 0 ? [{ text: ` ↑${b.ahead}`, color: '#40b0a6' }] : []),
     ...(b.behind > 0 ? [{ text: ` ↓${b.behind}`, color: '#59a4f9' }] : []),
   ]

@@ -4,10 +4,11 @@ import { h, Fragment } from '../../src/jsx.ts'
 // da quanto c'è. Un clic apre sotto il suo messaggio, il commit, il confronto
 // con il principale e lo stato sul remoto, che si legge quando la vista si
 // apre e con ↻.
+import { C } from './palette';
 import { since } from './branches';
 import { remoteTags, repo } from './repo';
 import { TAG_LIMIT, tagRemote } from './tags';
-import { ACCENT, SELECTED_BG, fit, len } from './ui';
+import { SELECTED_BG, fit, len } from './ui';
 const OFF = '#ffb000';
 const LOCAL = '#ffb000';
 const MOVED = '#f87171';
@@ -101,8 +102,8 @@ export function tagLines(width, now, select) {
         ];
         lines.push(el => (h(el.Box, { key: `t:${t.ref}`, flexDirection: "row", height: 1, overflow: "hidden", backgroundColor: isSelected ? SELECTED_BG : undefined },
             h(el.Button, { key: `tag:${t.ref}`, plain: true, label: t.name, onPress: () => select(t.ref) },
-                h(el.Text, { color: isHead ? ACCENT : undefined, bold: isHead },
-                    h(el.Text, { color: isHead ? ACCENT : t.isAnnotated ? '#c4a7ff' : undefined, dimColor: !isHead && !t.isAnnotated }, mark),
+                h(el.Text, { color: isHead ? C.link : undefined, bold: isHead },
+                    h(el.Text, { color: isHead ? C.link : t.isAnnotated ? '#c4a7ff' : undefined, dimColor: !isHead && !t.isAnnotated }, mark),
                     name)),
             h(el.Text, null, pad),
             right.map(s => (h(el.Text, { color: s.color, dimColor: s.dim }, s.text))))));

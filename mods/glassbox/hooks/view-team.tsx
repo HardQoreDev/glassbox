@@ -4,23 +4,21 @@
 // Entrare in un gruppo (join) o prepararne uno (invite) restano comandi: la
 // chiave si scrive nel terminale, non passa dal pannello. Anche uscirne (leave):
 // per rientrare serve di nuovo la chiave, e un clic sbagliato costerebbe troppo.
-import { TEAM_COLOR, team, teamState, teamSummary, when } from './share'
+import { C } from './palette'
+import { team, teamState, teamSummary, when } from './share'
 import { fit } from './ui'
 import type { Line } from './ui'
 
 type Seg = { text: string; color?: string; dim?: boolean; bold?: boolean }
 
-const OK = '#4ade80'
-const BAD = '#f87171'
-
 /** Cosa dice la finestra TEAM della griglia: una parola. */
 export function teamTile(): { value: string; color?: string } {
   const state = teamState()
-  if (state === 'unknown') return { value: 'unknown', color: '#9da7b3' }
-  if (state === 'none') return { value: 'no team', color: '#9da7b3' }
-  if (state === 'failed') return { value: 'push failed', color: BAD }
-  if (state === 'not shared') return { value: 'not shared', color: '#9da7b3' }
-  return { value: 'shared', color: OK }
+  if (state === 'unknown') return { value: 'unknown', color: C.dim }
+  if (state === 'none') return { value: 'no team', color: C.dim }
+  if (state === 'failed') return { value: 'failed', color: C.bad }
+  if (state === 'not shared') return { value: 'not shared', color: C.dim }
+  return { value: 'shared', color: C.ok }
 }
 
 /** Il testo accanto al titolo: il gruppo e come sta questa sessione. */
@@ -28,8 +26,8 @@ export function teamHeadInfo(): Seg[] {
   const state = teamState()
   if (state === 'unknown' || state === 'none') return [{ text: state === 'none' ? 'no team' : 'unknown', dim: true }]
   return [
-    { text: team.status?.team ?? '?', color: TEAM_COLOR, bold: true },
-    state === 'failed' ? { text: ' · push failed', color: BAD } : { text: ` · ${state}`, dim: true },
+    { text: team.status?.team ?? '?', color: C.team, bold: true },
+    state === 'failed' ? { text: ' · push failed', color: C.bad } : { text: ` · ${state}`, dim: true },
   ]
 }
 
@@ -60,16 +58,16 @@ export function teamLines(width: number, act: TeamActions): Line[] {
   return [
     el => (
       <el.Box flexDirection="row" height={1} overflow="hidden">
-        <el.Text color={TEAM_COLOR} bold>
+        <el.Text color={C.team} bold>
           {s.team ?? '?'}
         </el.Text>
         <el.Text dimColor>{fit(` · ${s.repo ?? ''} · as ${s.handle ?? '?'}`, Math.max(0, width - (s.team ?? '?').length))}</el.Text>
       </el.Box>
     ),
     state === 'shared'
-      ? text('This session is pushed when it ends.', OK)
+      ? text('This session is pushed when it ends.', C.ok)
       : state === 'failed'
-        ? text(`The last push failed: ${s.lastError?.message ?? ''}`, BAD)
+        ? text(`The last push failed: ${s.lastError?.message ?? ''}`, C.bad)
         : text(`This session is not shared: ${team.why || 'excluded by hand'}.`),
     dim(s.lastPush ? `Last push ${when(s.lastPush.at)} · ${s.lastPush.folder}` : 'Nothing pushed yet.'),
     ...(s.exclude?.length ? [dim(`Excluded: ${s.exclude.join(', ')}`)] : []),
@@ -80,7 +78,7 @@ export function teamLines(width: number, act: TeamActions): Line[] {
         {actions.flatMap((a, i) => [
           ...(i > 0 ? [<el.Text dimColor>{' · '}</el.Text>] : []),
           <el.Button key={a.key} plain label={a.label} onPress={() => act.run(a.words)}>
-            <el.Text color="#5eead4">{a.label}</el.Text>
+            <el.Text color={C.accent}>{a.label}</el.Text>
           </el.Button>,
         ])}
       </el.Box>

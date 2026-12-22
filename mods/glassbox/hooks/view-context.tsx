@@ -5,15 +5,21 @@
 // lato. `↗` lo apre in VS Code.
 import type { RenderElement } from 'claude-code'
 
+import { C } from './palette'
 import { doc } from './context'
 import type { Tone } from './context'
 import { clean } from './preview'
 import { fit, len, wrapText } from './ui'
 import type { Els } from './ui'
 import { frameHead, scrollbar, slider } from './view-frame'
-import { INPUT_RAIL } from './view-turns'
 
-const TONE_COLOR = { user: INPUT_RAIL, assistant: '#c9c9c9', system: '#d8c8f0' }
+const TONE_COLOR = {
+  get user() {
+    return C.turns
+  },
+  assistant: '#c9c9c9',
+  system: '#d8c8f0',
+}
 
 type Row = { text: string; tone?: Tone }
 

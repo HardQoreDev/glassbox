@@ -5,12 +5,11 @@ import { h, Fragment } from '../../src/jsx.ts'
 // risolti da un commit in cui l'altra ha scritto nell'ultimo giorno. Sotto ogni
 // file, una riga per sessione: quando l'ha scritto e com'è messo; un clic sul
 // nome porta herdr sul suo pane. Un clic sul file lo apre nell'anteprima.
+import { C } from './palette';
 import { contestedPaths, guard, isContested, shownOverlaps } from './guard';
 import { repo } from './repo';
 import { label, sessions, span } from './sessions';
 import { fit, len } from './ui';
-/** Il colore della guardia accesa. */
-export const GUARD_COLOR = '#f87171';
 /** Quanti file sono contesi adesso. */
 export const contestedCount = () => contestedPaths().size;
 /** Il testo accanto al titolo nella vista GUARD. */
@@ -20,7 +19,7 @@ export function guardInfo() {
     const n = contestedCount();
     const others = sessions.list.filter(s => s.id !== sessions.selfId).length;
     if (n > 0)
-        return [{ text: `${n} ${n === 1 ? 'file' : 'files'} shared`, color: GUARD_COLOR, bold: true }];
+        return [{ text: `${n} ${n === 1 ? 'file' : 'files'} shared`, color: C.guard, bold: true }];
     return [{ text: 'clear', dim: true }, { text: ` · ${others} other ${others === 1 ? 'session' : 'sessions'}`, dim: true }];
 }
 const noteOf = (o, x) => {
@@ -34,7 +33,7 @@ const relOf = (path) => {
     return repo.home && path.startsWith(`${repo.home}/`) ? `~${path.slice(repo.home.length)}` : path;
 };
 export function guardLines(width, now, press, jump) {
-    const error = sessions.error ? [(el => h(el.Text, { color: GUARD_COLOR, dimColor: true }, fit(`bin/sessions.py: ${sessions.error}`, width)))] : [];
+    const error = sessions.error ? [(el => h(el.Text, { color: C.guard, dimColor: true }, fit(`bin/sessions.py: ${sessions.error}`, width)))] : [];
     if (guard.checkedAt === 0)
         return [...error, el => h(el.Text, { dimColor: true }, fit('Checking the other open sessions…', width))];
     const shown = shownOverlaps(now);
@@ -59,10 +58,10 @@ export function guardLines(width, now, press, jump) {
         const dir = cut < 0 || dirRoom < 3 ? '' : len(head) <= dirRoom ? head : `…${head.slice(-(dirRoom - 1))}`;
         const pad = ' '.repeat(Math.max(1, width - 2 - len(dir) - len(name) - len(right)));
         lines.push(el => (h(el.Box, { key: `g:${o.path}`, flexDirection: "row", height: 1, overflow: "hidden" },
-            h(el.Text, { color: hot ? GUARD_COLOR : undefined, dimColor: !hot, bold: hot }, hot ? '▲ ' : '· '),
+            h(el.Text, { color: hot ? C.guard : undefined, dimColor: !hot, bold: hot }, hot ? '▲ ' : '· '),
             h(el.Button, { key: `guard:${o.path}`, plain: true, label: rel, onPress: () => press(o.path) },
                 h(el.Text, { dimColor: true }, dir),
-                h(el.Text, { color: hot ? GUARD_COLOR : undefined, dimColor: !hot, bold: hot }, name)),
+                h(el.Text, { color: hot ? C.guard : undefined, dimColor: !hot, bold: hot }, name)),
             h(el.Text, null, pad),
             h(el.Text, { dimColor: true }, right))));
         for (const x of o.others) {
@@ -75,9 +74,9 @@ export function guardLines(width, now, press, jump) {
             lines.push(el => (h(el.Box, { key: `g:${o.path}:${x.id}`, flexDirection: "row", height: 1, overflow: "hidden" },
                 h(el.Text, { dimColor: true }, '  ↳ '),
                 canJump && s ? (h(el.Button, { key: `guard-session:${o.path}:${x.id}`, plain: true, label: who, onPress: () => jump(s) },
-                    h(el.Text, { color: x.isPending ? GUARD_COLOR : undefined, dimColor: !x.isPending }, shownWho))) : (h(el.Text, { color: x.isPending ? GUARD_COLOR : undefined, dimColor: !x.isPending }, shownWho)),
+                    h(el.Text, { color: x.isPending ? C.guard : undefined, dimColor: !x.isPending }, shownWho))) : (h(el.Text, { color: x.isPending ? C.guard : undefined, dimColor: !x.isPending }, shownWho)),
                 h(el.Text, null, gap),
-                h(el.Text, { color: x.isPending ? GUARD_COLOR : undefined, dimColor: !x.isPending }, note))));
+                h(el.Text, { color: x.isPending ? C.guard : undefined, dimColor: !x.isPending }, note))));
         }
     }
     return lines;

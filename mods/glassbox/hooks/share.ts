@@ -17,9 +17,8 @@ import type { EngineInterface } from 'claude-code'
 
 import { host } from './host'
 import { isRecording, recordDir, recordInfo, recordSettled, recordVersion, rootOf } from './record'
+import { C } from './palette'
 import { redraw } from './ui'
-
-export const TEAM_COLOR = '#7ee0a1'
 
 export type TeamStatus = {
   joined: boolean
@@ -238,7 +237,7 @@ export function teamBadge(): Seg[] {
   if (state === 'none') return [{ text: '⇪ no team', dim: true }]
   return [
     { text: '⇪ team ', dim: state !== 'failed', ...(state === 'failed' ? { color: 'red' } : {}) },
-    { text: team.status!.team ?? '?', color: TEAM_COLOR, bold: state === 'shared' },
+    { text: team.status!.team ?? '?', color: C.team, bold: state === 'shared' },
     state === 'failed' ? { text: ' · push failed', color: 'red' } : { text: ` · ${state}`, dim: true },
   ]
 }

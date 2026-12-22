@@ -5,22 +5,21 @@ import { h, Fragment } from '../../src/jsx.ts'
 // Entrare in un gruppo (join) o prepararne uno (invite) restano comandi: la
 // chiave si scrive nel terminale, non passa dal pannello. Anche uscirne (leave):
 // per rientrare serve di nuovo la chiave, e un clic sbagliato costerebbe troppo.
-import { TEAM_COLOR, team, teamState, teamSummary, when } from './share';
+import { C } from './palette';
+import { team, teamState, teamSummary, when } from './share';
 import { fit } from './ui';
-const OK = '#4ade80';
-const BAD = '#f87171';
 /** Cosa dice la finestra TEAM della griglia: una parola. */
 export function teamTile() {
     const state = teamState();
     if (state === 'unknown')
-        return { value: 'unknown', color: '#9da7b3' };
+        return { value: 'unknown', color: C.dim };
     if (state === 'none')
-        return { value: 'no team', color: '#9da7b3' };
+        return { value: 'no team', color: C.dim };
     if (state === 'failed')
-        return { value: 'push failed', color: BAD };
+        return { value: 'failed', color: C.bad };
     if (state === 'not shared')
-        return { value: 'not shared', color: '#9da7b3' };
-    return { value: 'shared', color: OK };
+        return { value: 'not shared', color: C.dim };
+    return { value: 'shared', color: C.ok };
 }
 /** Il testo accanto al titolo: il gruppo e come sta questa sessione. */
 export function teamHeadInfo() {
@@ -28,8 +27,8 @@ export function teamHeadInfo() {
     if (state === 'unknown' || state === 'none')
         return [{ text: state === 'none' ? 'no team' : 'unknown', dim: true }];
     return [
-        { text: team.status?.team ?? '?', color: TEAM_COLOR, bold: true },
-        state === 'failed' ? { text: ' · push failed', color: BAD } : { text: ` · ${state}`, dim: true },
+        { text: team.status?.team ?? '?', color: C.team, bold: true },
+        state === 'failed' ? { text: ' · push failed', color: C.bad } : { text: ` · ${state}`, dim: true },
     ];
 }
 export function teamLines(width, act) {
@@ -52,12 +51,12 @@ export function teamLines(width, act) {
     ];
     return [
         el => (h(el.Box, { flexDirection: "row", height: 1, overflow: "hidden" },
-            h(el.Text, { color: TEAM_COLOR, bold: true }, s.team ?? '?'),
+            h(el.Text, { color: C.team, bold: true }, s.team ?? '?'),
             h(el.Text, { dimColor: true }, fit(` · ${s.repo ?? ''} · as ${s.handle ?? '?'}`, Math.max(0, width - (s.team ?? '?').length))))),
         state === 'shared'
-            ? text('This session is pushed when it ends.', OK)
+            ? text('This session is pushed when it ends.', C.ok)
             : state === 'failed'
-                ? text(`The last push failed: ${s.lastError?.message ?? ''}`, BAD)
+                ? text(`The last push failed: ${s.lastError?.message ?? ''}`, C.bad)
                 : text(`This session is not shared: ${team.why || 'excluded by hand'}.`),
         dim(s.lastPush ? `Last push ${when(s.lastPush.at)} · ${s.lastPush.folder}` : 'Nothing pushed yet.'),
         ...(s.exclude?.length ? [dim(`Excluded: ${s.exclude.join(', ')}`)] : []),
@@ -66,7 +65,7 @@ export function teamLines(width, act) {
         el => (h(el.Box, { flexDirection: "row", height: 1, overflow: "hidden" }, actions.flatMap((a, i) => [
             ...(i > 0 ? [h(el.Text, { dimColor: true }, ' · ')] : []),
             h(el.Button, { key: a.key, plain: true, label: a.label, onPress: () => act.run(a.words) },
-                h(el.Text, { color: "#5eead4" }, a.label)),
+                h(el.Text, { color: C.accent }, a.label)),
         ]))),
     ];
 }
