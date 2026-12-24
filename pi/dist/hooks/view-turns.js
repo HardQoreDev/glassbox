@@ -196,24 +196,65 @@ export function statsLines(width, act) {
     lines.push(el => h(el.Text, { color: C.turns, dimColor: true }, '─'.repeat(width)));
     return lines;
 }
+/** I pezzi della barra di una richiesta: system, turni prima, input nuovo, output, poi libero. */
+const barRuns = (t, window, w) => {
+    if (!t || !window || t.input === undefined)
+        return [{ text: '░'.repeat(w), color: BAR.free }];
+    const stack = inputStack(turns.ledger, t);
+    const sum = (kinds) => stack.filter(b => kinds.includes(b.kind)).reduce((n, b) => n + b.tokens, 0);
+    const cells = barCells([sum(['system']), sum(['history']), sum(['user', 'tool_result']), t.output ?? 0], window, w);
+    const free = Math.max(0, w - cells.reduce((n, c) => n + c, 0));
+    const colors = [BAR.system, BAR.history, BAR.added, BAR.output];
+    return [...cells.map((c, i) => ({ text: '█'.repeat(c), color: colors[i] ?? BAR.free })), { text: '░'.repeat(free), color: BAR.free }];
+};
+/**
+ * La barra del contesto: system, turni prima, input nuovo, output, poi libero.
+ * Se Claude Code compatta da solo prima della fine della finestra, un segno
+ * dice dove, e la riga sotto a quanti token e quanto manca.
+ */
+export function contextBar(width, show) {
+    const l = turns.ledger;
+    const { tokens, window, limit } = contextUse();
+    // Dopo una compattazione l'ultima richiesta non dice più com'è il contesto.
+    const last = tokens === undefined ? undefined : [...l.turns].reverse().find(t => t.input !== undefined);
+    const cells = barRuns(last, window, width).flatMap(r => Array.from(r.text, text => ({ text, color: r.color })));
+    let under;
+    if (window && limit !== undefined && limit < window) {
+        const at = Math.min(width - 1, Math.round((limit / window) * width));
+        cells[at] = { text: '┃', color: C.warn };
+        const left = tokens === undefined ? '' : tokens < limit ? ` · ${fmtTokens(limit - tokens)} left` : ' · due now';
+        const text = `auto-compact at ${fmtTokens(limit)}${left}`;
+        // La scritta a destra del segno, o a sinistra quando di là non ci sta.
+        under = at + 2 + len(text) <= width ? `${' '.repeat(at)}▲ ${text}` : at >= len(text) + 1 ? `${' '.repeat(at - len(text) - 1)}${text} ▲` : fit(`▲ ${text}`, width);
+    }
+    // Le celle vicine dello stesso colore in un pezzo solo.
+    const runs = cells.reduce((out, c) => {
+        const prev = out.at(-1);
+        if (prev?.color === c.color)
+            prev.text += c.text;
+        else
+            out.push({ ...c });
+        return out;
+    }, []);
+    const mark = el => h(el.Text, { color: C.warn }, under);
+    const legendW = LEGEND.reduce((w, [part], i) => w + (i ? 2 : 0) + 2 + len(part), 0);
+    const which = last ? `#${last.n}` : '';
+    return [
+        el => (h(el.Text, null, runs.map(r => (h(el.Text, { color: r.color }, r.text))))),
+        ...(under !== undefined ? [mark] : []),
+        // Le voci aprono quello che entra nel contesto della richiesta della barra.
+        el => (h(el.Box, { key: "legend", flexDirection: "row", height: 1, overflow: "hidden" },
+            LEGEND.flatMap(([part, color], i) => [
+                h(el.Text, { color: color }, `${i ? '  ' : ''}■ `),
+                last ? (h(el.Button, { key: `context:${part}`, plain: true, label: `${part} of #${last.n}`, onPress: () => show(last, part) },
+                    h(el.Text, { dimColor: true }, part))) : (h(el.Text, { dimColor: true }, part)),
+            ]),
+            h(el.Text, { dimColor: true }, `${' '.repeat(Math.max(1, width - legendW - len(which)))}${which}`))),
+    ];
+}
 export function turnLines(width, act) {
     const { toggle, show } = act;
     const l = turns.ledger;
-    const window = l.window;
-    /** Le celle di una barra: system, turni prima, input nuovo, output, poi libero. */
-    const bar = (t, w) => {
-        if (!t || !window || t.input === undefined)
-            return [{ text: '░'.repeat(w), color: BAR.free }];
-        const stack = inputStack(l, t);
-        const sum = (kinds) => stack.filter(b => kinds.includes(b.kind)).reduce((s, b) => s + b.tokens, 0);
-        const cells = barCells([sum(['system']), sum(['history']), sum(['user', 'tool_result']), t.output ?? 0], window, w);
-        const free = Math.max(0, w - cells.reduce((s, c) => s + c, 0));
-        const colors = [BAR.system, BAR.history, BAR.added, BAR.output];
-        return [...cells.map((c, i) => ({ text: '█'.repeat(c), color: colors[i] ?? BAR.free })), { text: '░'.repeat(free), color: BAR.free }];
-    };
-    const lastDone = [...l.turns].reverse().find(t => t.input !== undefined);
-    const legendW = LEGEND.reduce((w, [part], i) => w + (i ? 2 : 0) + 2 + len(part), 0);
-    const which = lastDone ? `#${lastDone.n}` : '';
     const lines = [
         ...(turns.showStats
             ? statsLines(width, {
@@ -226,15 +267,7 @@ export function turnLines(width, act) {
                 },
             })
             : []),
-        el => (h(el.Text, null, bar(lastDone, width).map(s => (h(el.Text, { color: s.color }, s.text))))),
-        // Le voci aprono quello che entra nel contesto della richiesta della barra.
-        el => (h(el.Box, { key: "legend", flexDirection: "row", height: 1, overflow: "hidden" },
-            LEGEND.flatMap(([part, color], i) => [
-                h(el.Text, { color: color }, `${i ? '  ' : ''}■ `),
-                lastDone ? (h(el.Button, { key: `context:${part}`, plain: true, label: `${part} of #${lastDone.n}`, onPress: () => show(lastDone, part) },
-                    h(el.Text, { dimColor: true }, part))) : (h(el.Text, { dimColor: true }, part)),
-            ]),
-            h(el.Text, { dimColor: true }, `${' '.repeat(Math.max(1, width - legendW - len(which)))}${which}`))),
+        ...contextBar(width, show),
     ];
     if (l.turns.length === 0) {
         lines.push(el => h(el.Text, { dimColor: true }, fit('No turns yet: send a prompt.', width)));
@@ -275,7 +308,7 @@ export function turnLines(width, act) {
             h(el.Text, { color: markColor }, `${mark} `),
             h(el.Button, { key: `turn:${t.n}`, plain: true, dimColor: !isOpen && t !== turns.live, label: label, onPress: () => toggle(t.n) }),
             h(el.Text, null, `${fill} `),
-            h(el.Text, null, bar(t, barW).map(s => (h(el.Text, { color: s.color }, s.text)))),
+            h(el.Text, null, barRuns(t, l.window, barW).map(s => (h(el.Text, { color: s.color }, s.text)))),
             h(el.Text, { color: "#c9c9c9" }, ` ${right}`))));
         if (!isOpen)
             continue;

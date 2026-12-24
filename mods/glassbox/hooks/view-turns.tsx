@@ -250,25 +250,80 @@ export type TurnActions = {
   pick: (tab: Tab) => void
 }
 
+/** I pezzi della barra di una richiesta: system, turni prima, input nuovo, output, poi libero. */
+const barRuns = (t: Turn | undefined, window: number | undefined, w: number): { text: string; color: string }[] => {
+  if (!t || !window || t.input === undefined) return [{ text: '░'.repeat(w), color: BAR.free }]
+  const stack = inputStack(turns.ledger, t)
+  const sum = (kinds: BlockKind[]) => stack.filter(b => kinds.includes(b.kind)).reduce((n, b) => n + b.tokens, 0)
+  const cells = barCells([sum(['system']), sum(['history']), sum(['user', 'tool_result']), t.output ?? 0], window, w)
+  const free = Math.max(0, w - cells.reduce((n, c) => n + c, 0))
+  const colors = [BAR.system, BAR.history, BAR.added, BAR.output]
+  return [...cells.map((c, i) => ({ text: '█'.repeat(c), color: colors[i] ?? BAR.free })), { text: '░'.repeat(free), color: BAR.free }]
+}
+
+/**
+ * La barra del contesto: system, turni prima, input nuovo, output, poi libero.
+ * Se Claude Code compatta da solo prima della fine della finestra, un segno
+ * dice dove, e la riga sotto a quanti token e quanto manca.
+ */
+export function contextBar(width: number, show: TurnActions['show']): Line[] {
+  const l = turns.ledger
+  const { tokens, window, limit } = contextUse()
+  // Dopo una compattazione l'ultima richiesta non dice più com'è il contesto.
+  const last = tokens === undefined ? undefined : [...l.turns].reverse().find(t => t.input !== undefined)
+  const cells = barRuns(last, window, width).flatMap(r => Array.from(r.text, text => ({ text, color: r.color })))
+
+  let under: string | undefined
+  if (window && limit !== undefined && limit < window) {
+    const at = Math.min(width - 1, Math.round((limit / window) * width))
+    cells[at] = { text: '┃', color: C.warn }
+    const left = tokens === undefined ? '' : tokens < limit ? ` · ${fmtTokens(limit - tokens)} left` : ' · due now'
+    const text = `auto-compact at ${fmtTokens(limit)}${left}`
+    // La scritta a destra del segno, o a sinistra quando di là non ci sta.
+    under = at + 2 + len(text) <= width ? `${' '.repeat(at)}▲ ${text}` : at >= len(text) + 1 ? `${' '.repeat(at - len(text) - 1)}${text} ▲` : fit(`▲ ${text}`, width)
+  }
+  // Le celle vicine dello stesso colore in un pezzo solo.
+  const runs = cells.reduce<{ text: string; color: string }[]>((out, c) => {
+    const prev = out.at(-1)
+    if (prev?.color === c.color) prev.text += c.text
+    else out.push({ ...c })
+    return out
+  }, [])
+  const mark: Line = el => <el.Text color={C.warn}>{under}</el.Text>
+  const legendW = LEGEND.reduce((w, [part], i) => w + (i ? 2 : 0) + 2 + len(part), 0)
+  const which = last ? `#${last.n}` : ''
+  return [
+    el => (
+      <el.Text>
+        {runs.map(r => (
+          <el.Text color={r.color}>{r.text}</el.Text>
+        ))}
+      </el.Text>
+    ),
+    ...(under !== undefined ? [mark] : []),
+    // Le voci aprono quello che entra nel contesto della richiesta della barra.
+    el => (
+      <el.Box key="legend" flexDirection="row" height={1} overflow="hidden">
+        {LEGEND.flatMap(([part, color], i) => [
+          <el.Text color={color}>{`${i ? '  ' : ''}■ `}</el.Text>,
+          last ? (
+            <el.Button key={`context:${part}`} plain label={`${part} of #${last.n}`} onPress={() => show(last, part)}>
+              <el.Text dimColor>{part}</el.Text>
+            </el.Button>
+          ) : (
+            <el.Text dimColor>{part}</el.Text>
+          ),
+        ])}
+        <el.Text dimColor>{`${' '.repeat(Math.max(1, width - legendW - len(which)))}${which}`}</el.Text>
+      </el.Box>
+    ),
+  ]
+}
+
 export function turnLines(width: number, act: TurnActions): Line[] {
   const { toggle, show } = act
   const l = turns.ledger
-  const window = l.window
 
-  /** Le celle di una barra: system, turni prima, input nuovo, output, poi libero. */
-  const bar = (t: Turn | undefined, w: number): { text: string; color: string }[] => {
-    if (!t || !window || t.input === undefined) return [{ text: '░'.repeat(w), color: BAR.free }]
-    const stack = inputStack(l, t)
-    const sum = (kinds: BlockKind[]) => stack.filter(b => kinds.includes(b.kind)).reduce((s, b) => s + b.tokens, 0)
-    const cells = barCells([sum(['system']), sum(['history']), sum(['user', 'tool_result']), t.output ?? 0], window, w)
-    const free = Math.max(0, w - cells.reduce((s, c) => s + c, 0))
-    const colors = [BAR.system, BAR.history, BAR.added, BAR.output]
-    return [...cells.map((c, i) => ({ text: '█'.repeat(c), color: colors[i] ?? BAR.free })), { text: '░'.repeat(free), color: BAR.free }]
-  }
-
-  const lastDone = [...l.turns].reverse().find(t => t.input !== undefined)
-  const legendW = LEGEND.reduce((w, [part], i) => w + (i ? 2 : 0) + 2 + len(part), 0)
-  const which = lastDone ? `#${lastDone.n}` : ''
   const lines: Line[] = [
     ...(turns.showStats
       ? statsLines(width, {
@@ -280,29 +335,7 @@ export function turnLines(width: number, act: TurnActions): Line[] {
           },
         })
       : []),
-    el => (
-      <el.Text>
-        {bar(lastDone, width).map(s => (
-          <el.Text color={s.color}>{s.text}</el.Text>
-        ))}
-      </el.Text>
-    ),
-    // Le voci aprono quello che entra nel contesto della richiesta della barra.
-    el => (
-      <el.Box key="legend" flexDirection="row" height={1} overflow="hidden">
-        {LEGEND.flatMap(([part, color], i) => [
-          <el.Text color={color}>{`${i ? '  ' : ''}■ `}</el.Text>,
-          lastDone ? (
-            <el.Button key={`context:${part}`} plain label={`${part} of #${lastDone.n}`} onPress={() => show(lastDone, part)}>
-              <el.Text dimColor>{part}</el.Text>
-            </el.Button>
-          ) : (
-            <el.Text dimColor>{part}</el.Text>
-          ),
-        ])}
-        <el.Text dimColor>{`${' '.repeat(Math.max(1, width - legendW - len(which)))}${which}`}</el.Text>
-      </el.Box>
-    ),
+    ...contextBar(width, show),
   ]
 
   if (l.turns.length === 0) {
@@ -365,7 +398,7 @@ export function turnLines(width: number, act: TurnActions): Line[] {
         <el.Button key={`turn:${t.n}`} plain dimColor={!isOpen && t !== turns.live} label={label} onPress={() => toggle(t.n)} />
         <el.Text>{`${fill} `}</el.Text>
         <el.Text>
-          {bar(t, barW).map(s => (
+          {barRuns(t, l.window, barW).map(s => (
             <el.Text color={s.color}>{s.text}</el.Text>
           ))}
         </el.Text>

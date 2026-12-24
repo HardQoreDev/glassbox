@@ -48,7 +48,7 @@ const signRows = (w: number, list: readonly Sign[]): Row[] =>
     return wrapText(s.text, Math.max(8, w - 4)).map((t, i): Row => [{ text: i === 0 ? ` ${mark} ` : '   ', color, bold: true }, { text: t, color: s.level === 'good' ? C.ok : C.ink }])
   })
 
-export function verdictLines(w: number, v: Verdict, act: VerdictActions, isTight = false): Line[] {
+export function verdictLines(w: number, v: Verdict, act: VerdictActions, bar: readonly Line[], isTight = false): Line[] {
   const actions: Action[] =
     v.state === 'circles'
       ? [
@@ -62,10 +62,12 @@ export function verdictLines(w: number, v: Verdict, act: VerdictActions, isTight
           ]
         : []
   const mark = v.state === 'good' ? '✓' : v.state === 'none' ? '·' : '!'
-  const out = banner(w, TONE[v.state], mark, v.title, v.text, actions, isTight)
+  const notice = banner(w, TONE[v.state], mark, v.title, v.text, actions, isTight)
+  // La barra in cima; con poche righe sotto l'avviso, che ha i pulsanti.
+  const out = isTight ? [...notice, ...bar] : [...bar, blank, ...notice]
   if (v.weighs.length === 0 && v.signs.length === 0) return out
   const isCalm = v.signs.every(s => s.level === 'good')
-  const weighs = (width: number, isWide: boolean) => ({ title: 'WHAT WEIGHS', color: C.turns, rows: v.weighs.length ? weighRows(width, v.weighs, isWide, act.open) : [[{ text: ' nothing yet', color: C.dim }]] })
+  const weighs = (width: number, isWide: boolean) => ({ title: 'WHAT TAKES SPACE', color: C.turns, rows: v.weighs.length ? weighRows(width, v.weighs, isWide, act.open) : [[{ text: ' nothing yet', color: C.dim }]] })
   const track = (width: number) => ({ title: isCalm ? 'ON TRACK' : 'ON TRACK?', color: C.turns, rows: signRows(width, v.signs) })
   out.push(blank)
   // Affiancate quando i segnali sono i due ✓, che stanno in poche colonne; se

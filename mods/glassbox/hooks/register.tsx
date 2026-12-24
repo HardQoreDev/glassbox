@@ -62,7 +62,7 @@ import { alertLines, gridLines, gridRows, hintLine } from './view-grid'
 import type { Alert, Tile } from './view-grid'
 import { teamHeadInfo, teamLines, teamTile } from './view-team'
 import type { PreviewLayout } from './view-preview'
-import { turnLines, turnsInfo } from './view-turns'
+import { contextBar, turnLines, turnsInfo } from './view-turns'
 import { startVox, stopVox, vox, voxActions } from './vox'
 import { synthInfo, synthLines, synthPinned, synthTools } from './view-synth'
 import { voxInfo, voxLines, voxPinned, voxTools } from './view-vox'
@@ -96,7 +96,7 @@ const ALL_SECTIONS: { id: SectionId; title: string; about: string }[] = [
   { id: 'hooks', title: 'HOOKS', about: "the session's hooks, to switch off" },
   { id: 'graph', title: 'GIT', about: 'branches, commits and tags' },
   { id: 'files', title: 'FILES', about: 'changed files, the tree, the guard' },
-  { id: 'turns', title: 'CONTEXT', about: 'when to compact, what weighs, every request' },
+  { id: 'turns', title: 'CONTEXT', about: 'when to compact, what takes space, every request' },
   { id: 'sessions', title: 'SESSIONS', about: 'open sessions and their cache' },
   { id: 'team', title: 'TEAM', about: 'what is shared with the team (grid)' },
   { id: 'vox', title: 'VOX', about: 'a text to read and to hear' },
@@ -810,7 +810,7 @@ export const register: Register = (on, options) => {
               const messages = t ? sentMessages(t.n) : undefined
               if (t && messages) show(t, partAt(messages, at.message), at)
             },
-          }, view === 'list')
+          }, contextBar(inner, show), view === 'list')
         }
         return turnLines(inner, {
           toggle: n => {
