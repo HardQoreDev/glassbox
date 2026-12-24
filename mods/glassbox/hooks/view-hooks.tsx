@@ -3,7 +3,7 @@
 // sotto il comando, il file da cui viene e come si spegne. Quelli che non si
 // possono spegnere (ALWAYS e MANAGED) stanno nascosti finché `always` non li
 // mostra.
-import { canSwitch, hooks, isOff } from './settings-hooks'
+import { MODS, canSwitch, hooks, isOff } from './settings-hooks'
 import type { SettingsHook } from './settings-hooks'
 import { SELECTED_BG, fit, len } from './ui'
 import type { Line } from './ui'
@@ -43,6 +43,8 @@ export const hookView = {
 export const fixedHooks = (): SettingsHook[] => hooks.list.filter(h => !canSwitch(h))
 
 const rank = (event: string): number => {
+  // I mod in fondo, dopo ogni evento.
+  if (event === MODS) return EVENTS.length + 1
   const i = EVENTS.indexOf(event)
   return i < 0 ? EVENTS.length : i
 }
@@ -71,7 +73,7 @@ const tilde = (path: string): string => (hooks.home && path.startsWith(`${hooks.
 // Da quali impostazioni o da che plugin viene; per quelle dell'organizzazione
 // lo dice il pulsante.
 const tagOf = (h: SettingsHook): string =>
-  h.plugin !== undefined ? (h.plugin.split('@')[0] ?? h.plugin) : h.source === 'flag' ? '--settings' : h.source === 'policy' ? '' : h.source
+  h.source === 'mod' ? 'mod' : h.plugin !== undefined ? (h.plugin.split('@')[0] ?? h.plugin) : h.source === 'flag' ? '--settings' : h.source === 'policy' ? '' : h.source
 
 // Il pulsante, o la parola che dice perché non c'è.
 const switchOf = (h: SettingsHook): string =>
@@ -79,6 +81,7 @@ const switchOf = (h: SettingsHook): string =>
 
 // Da dove viene: il file delle impostazioni, o il plugin e sotto la sua cartella.
 const fromOf = (h: SettingsHook): string[] => {
+  if (h.source === 'mod' && h.plugin === undefined) return [`from ${tilde(h.root ?? '')}`]
   if (h.plugin !== undefined) return [`from plugin ${h.plugin}`, `  ${tilde(h.root ?? '')}`]
   if (h.source === 'user') return [`from ${tilde(`${hooks.config}/settings.json`)}`]
   if (h.source === 'project') return ['from .claude/settings.json']
@@ -89,6 +92,7 @@ const fromOf = (h: SettingsHook): string[] => {
 
 const howOf = (h: SettingsHook): string => {
   if (h.source === 'policy') return 'Set by your organization.'
+  if (h.source === 'mod') return 'Its hooks are in its code: they stop only by turning the whole mod off.'
   if (h.switchName !== undefined) return 'OFF skips it in this session only.'
   if (h.plugin !== undefined) return 'To switch it, its plugin writes it with hook-switch.'
   return 'To switch it: hook-switch <what-it-does> <command>'
@@ -103,12 +107,23 @@ const chop = (text: string, room: number, most = Number.MAX_SAFE_INTEGER): strin
   return out
 }
 
+// Il testo in righe di `room` colonne, andando a capo tra le parole.
+const wrap = (text: string, room: number): string[] => {
+  const out: string[] = []
+  for (const word of text.split(' ')) {
+    const last = out.at(-1)
+    if (last !== undefined && len(last) + 1 + len(word) <= room) out[out.length - 1] = `${last} ${word}`
+    else out.push(...chop(word, room))
+  }
+  return out
+}
+
 // Sotto l'hook scelto: il comando, da dove viene, timeout e messaggio, come si spegne.
 const detailLines = (hook: SettingsHook, width: number): Line[] => {
   const room = Math.max(8, width - 3)
   const meta = [hook.timeout !== undefined ? `timeout ${hook.timeout}s` : '', hook.statusMessage ?? ''].filter(Boolean).join(' · ')
   const texts = [
-    ...chop(`$ ${hook.command}`, room, COMMAND_ROWS),
+    ...(hook.source === 'mod' ? wrap(`listens to ${hook.events?.join(', ') || 'no event found'}`, room) : chop(`$ ${hook.command}`, room, COMMAND_ROWS)),
     ...[...fromOf(hook), meta, howOf(hook)].filter(Boolean).flatMap(t => chop(t, room)),
   ]
   return texts.map((text, k) => el => (

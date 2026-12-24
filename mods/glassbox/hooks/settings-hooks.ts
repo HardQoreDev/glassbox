@@ -10,9 +10,12 @@
 // sessione; gli hook lanciati dopo la ereditano. <nome> dice cosa fa l'hook,
 // ed è il titolo della sua riga. Vale anche per un plugin che scrive così i
 // suoi hook; gli altri si vedono e basta.
+//
+// I mod non hanno hook classici: il loro hooks.json nomina i moduli, e gli hook
+// sono nel codice. Ognuno è una riga sola, con gli eventi che ascolta.
 import type { EngineInterface } from 'claude-code'
 
-export type HookSource = 'policy' | 'user' | 'project' | 'local' | 'flag' | 'plugin'
+export type HookSource = 'policy' | 'user' | 'project' | 'local' | 'flag' | 'plugin' | 'mod'
 
 export type SettingsHook = {
   id: string
@@ -29,7 +32,12 @@ export type SettingsHook = {
   root?: string
   timeout?: number
   statusMessage?: string
+  // Per un mod: gli eventi del motore che il suo codice ascolta.
+  events?: string[]
 }
+
+/** Il gruppo dei mod, al posto dell'evento. */
+export const MODS = 'Mods'
 
 export const hooks = {
   list: [] as SettingsHook[],
@@ -146,7 +154,50 @@ async function hooksOfPlugin($: EngineInterface, key: string, root: string): Pro
   return out
 }
 
-// Gli hook dei plugin abilitati.
+// Gli eventi che un mod ascolta, letti una volta per cartella: le chiamate
+// `on('evento'` nei file accanto ai suoi moduli.
+const eventsAt = new Map<string, string[]>()
+
+async function eventsOf($: EngineInterface, dirs: string[]): Promise<string[]> {
+  const at = dirs.join('|')
+  const known = eventsAt.get(at)
+  if (known) return known
+  const found = new Set<string>()
+  for (const dir of dirs) {
+    const entries = await $.fs.list(dir).catch(() => [])
+    const files = entries.map(x => x.name).filter(name => /\.[cm]?[jt]sx?$/.test(name))
+    const texts = await Promise.all(files.map(name => $.fs.read(`${dir}/${name}`).catch(() => '')))
+    for (const text of texts) {
+      const code = text.replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')
+      for (const [, event = ''] of code.matchAll(/(?<![\w.$])on\(\s*['"]([a-z]+\.[A-Za-z.]+)['"]/g)) found.add(event)
+    }
+  }
+  const events = [...found].sort()
+  eventsAt.set(at, events)
+  return events
+}
+
+// La riga di un mod, o niente se il plugin in `root` non ha moduli.
+async function modOf($: EngineInterface, root: string, key?: string): Promise<SettingsHook[]> {
+  const modules = (await readJson($, `${root}/hooks/hooks.json`))?.modules
+  const files = Array.isArray(modules) ? modules.filter((f): f is string => typeof f === 'string') : []
+  if (files.length === 0) return []
+  const manifest = await readJson($, `${root}/.claude-plugin/plugin.json`)
+  const name = typeof manifest?.name === 'string' ? manifest.name : (key?.split('@')[0] ?? base(root))
+  const events = await eventsOf($, [...new Set(files.map(f => under(`${root}/hooks`, f).replace(/\/[^/]*$/, '')))])
+  return [{ id: `mod:${root}`, source: 'mod', event: MODS, matcher: '', label: name, command: '', root, events, ...(key ? { plugin: key } : {}) }]
+}
+
+// I mod caricati da una cartella: questo, e quelli di CLAUDE_CODE_PLUGIN_DIRS.
+// Quelli che un'altra --plugin-dir ha dato alla sessione il motore non li dice.
+async function modsFromDirs($: EngineInterface, home: string): Promise<SettingsHook[]> {
+  const dirs = (await $.env.get('CLAUDE_CODE_PLUGIN_DIRS').catch(() => undefined)) ?? ''
+  const roots = dirs.split(':').filter(Boolean).map(d => under('/', d.replace(/^~(?=\/|$)/, home)))
+  const lists = await Promise.all([...new Set([...roots, $.plugin.root])].map(root => modOf($, root).catch(() => [])))
+  return lists.flat()
+}
+
+// Gli hook dei plugin abilitati, e i mod tra loro.
 async function pluginHooks($: EngineInterface, config: string): Promise<SettingsHook[]> {
   const [project, merged] = await Promise.all([$.session.root(), $.settings.read().catch(() => ({}) as Json)])
   const enabled = isObject((merged as Json).enabledPlugins) ? ((merged as Json).enabledPlugins as Json) : {}
@@ -155,7 +206,9 @@ async function pluginHooks($: EngineInterface, config: string): Promise<Settings
       .filter(key => isEnabled(enabled[key]))
       .map(async key => {
         const root = await pluginRoot($, key, config, project).catch(() => undefined)
-        return root ? hooksOfPlugin($, key, root).catch(() => []) : []
+        if (!root) return []
+        const both = await Promise.all([hooksOfPlugin($, key, root).catch(() => []), modOf($, root, key).catch(() => [])])
+        return both.flat()
       }),
   )
   return lists.flat()
@@ -168,7 +221,7 @@ export async function loadHooks($: EngineInterface): Promise<boolean> {
   const config = (await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)) ?? `${home}/.claude`
   hooks.home = home
   hooks.config = config
-  const [layers, plugins, off] = await Promise.all([
+  const [layers, plugins, mods, off] = await Promise.all([
     Promise.all(
       SOURCES.map(source =>
         $.settings
@@ -178,9 +231,12 @@ export async function loadHooks($: EngineInterface): Promise<boolean> {
       ),
     ),
     pluginHooks($, config).catch(() => [] as SettingsHook[]),
+    modsFromDirs($, home).catch(() => [] as SettingsHook[]),
     $.env.get('HOOK_SWITCH_OFF').catch(() => undefined),
   ])
-  const list = [...layers.flat(), ...plugins]
+  // Un mod installato gira dalla cartella che si è già vista: conta una volta.
+  const seen = new Set(plugins.map(h => h.id))
+  const list = [...layers.flat(), ...plugins, ...mods.filter(h => !seen.has(h.id))]
   const next = { list, off: [...new Set(words(off))].sort() }
   if (JSON.stringify(next) === JSON.stringify({ list: hooks.list, off: [...hooks.off].sort() })) return false
   hooks.list = list

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { ENV, PANE, fakeEngine, start } from './engine'
+import { DIRS, ENV, FILES, PANE, fakeEngine, start } from './engine'
 
 // Nell'ordine delle righe: herdr (SessionStart); quello che blocca le
 // scritture fuori dal progetto e quello del plugin framework (PreToolUse);
@@ -75,6 +75,35 @@ describe('la sezione HOOKS', () => {
     expect(ENV.HOOK_SWITCH_OFF).toBe(GUARD_NAME)
     await ui.press({ key: GUARD })
     expect(ENV.HOOK_SWITCH_OFF).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('i mod: una riga ciascuno in fondo, con gli eventi che ascoltano', { timeoutMs: 20_000 }, async ($, on) => {
+    const root = '/home/u/mods/copia'
+    ENV.CLAUDE_CODE_PLUGIN_DIRS = '~/mods/copia:~/mods/senza-moduli'
+    FILES[`${root}/.claude-plugin/plugin.json`] = JSON.stringify({ name: 'copia-risposta' })
+    FILES[`${root}/hooks/hooks.json`] = JSON.stringify({ modules: ['./register.tsx'] })
+    FILES[`${root}/hooks/register.tsx`] = "on('ui.render', f)\n  on(\n    'prompt.submit', g)\n// on('tool.call', no)\nbutton.on('x.y', no)"
+    DIRS[`${root}/hooks`] = [{ name: 'register.tsx', kind: 'file' }, { name: 'hooks.json', kind: 'file' }] as never
+    fakeEngine(on)
+    await start($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    // Non si spengono: partono nascosti con gli altri.
+    expect(await ui.find({ type: 'Text', text: 'Mods' })).toBeUndefined()
+    await ui.press({ key: 'hooks-always' })
+    await ui.redraw()
+    expect(await ui.find({ type: 'Text', text: 'Mods' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: ' mod ' })).toBeDefined()
+    await ui.press({ key: 'hook-info:4' })
+    await ui.redraw()
+    expect((await ui.find({ key: 'hook-info:4' }))?.text).toBe('copia-risposta')
+    expect(await ui.find({ type: 'Text', text: /listens to prompt\.submit, ui\.render$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /from ~\/mods\/copia$/ })).toBeDefined()
+    expect(await ui.find({ key: 'hook:4' })).toBeUndefined()
+    delete ENV.CLAUDE_CODE_PLUGIN_DIRS
+    for (const path of Object.keys(FILES)) if (path.startsWith(root)) delete FILES[path]
+    delete DIRS[`${root}/hooks`]
     await ui.unmount()
   })
 
