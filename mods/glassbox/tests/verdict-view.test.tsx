@@ -116,6 +116,30 @@ describe('la finestra CONTEXT', () => {
     await ui.unmount()
   })
 
+  test('gli stessi numeri della status line: griglia, titolo e avviso', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    fakeEngine(on)
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    on('session.compact', () => ({ messages: MSGS }))
+    await start($)
+    await run($, [{ command: 'ls', text: 'ok' }])
+    // La status line: l'input dell'ultima richiesta sulla finestra del modello.
+    await $.session.measure({ context: { window: 1_000_000, tokens: 272_331, percent: 27 }, rateLimits: [], changed: ['context'] })
+    const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
+    expect((await ui.find({ key: 'tile:turns:value' }))?.text?.trim()).toBe('27%')
+    await ui.press({ key: 'tile:turns' })
+    await ui.redraw()
+    await ui.press({ key: 'turns-details' })
+    await ui.redraw()
+    expect((await rowsOf(ui)).join('\n')).toContain('272k / 1.0M 27%')
+    // Senza la misura del motore dopo una compattazione non resta il numero di prima.
+    await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['context'] })
+    await $.session.compact({ trigger: 'manual', messages: MSGS })
+    await ui.redraw()
+    expect((await ui.find({ key: 'tile:turns:value' }))?.text?.trim()).toBe('none yet')
+    await ui.unmount()
+  })
+
   test('nella lista, dove le righe sono poche, i pulsanti si vedono', { timeoutMs: 40_000 }, async ($, on) => {
     STORE.view = 'list'
     fakeEngine(on)

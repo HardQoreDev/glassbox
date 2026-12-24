@@ -258,5 +258,5 @@ export function stepSeen(usage, now = Date.now()) {
     if (!usage)
         return;
     own.lastMs = now;
-    own.ctx = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens + usage.output_tokens;
+    own.ctx = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
 }

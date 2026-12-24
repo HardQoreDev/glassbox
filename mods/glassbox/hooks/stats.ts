@@ -123,7 +123,8 @@ export function reclaimable(items: readonly Item[]) {
 
 export function statsOf(l: Ledger, calls: Calls, breakdown?: SessionContextBreakdown, seen: Seen = {}): Stats {
   const done = l.turns.filter(t => t.input !== undefined)
-  const window = breakdown?.rawMaxTokens ?? l.window
+  // La finestra del modello, come nella status line; quella di compattazione, più piccola, è il limite sotto.
+  const window = l.window ?? breakdown?.rawMaxTokens
   const rows = empty()
   const tips: Tip[] = []
   const tip = (tab: Tab, level: Level, text: string) => tips.push({ tab, level, text })
@@ -132,7 +133,7 @@ export function statsOf(l: Ledger, calls: Calls, breakdown?: SessionContextBreak
 
   // Quanto è pieno ora, quanto cresce a richiesta e quante ne restano.
   const last = done.at(-1)
-  const used = last ? contextAfter(last) : undefined
+  const used = last?.input
   if (used !== undefined && window) {
     const recent = done.slice(-GROWTH_SPAN - 1)
     const steps = recent.slice(1).map((t, i) => (t.isCompacted ? undefined : (contextAfter(t) ?? 0) - (contextAfter(recent[i]!) ?? 0))).filter((g): g is number => g !== undefined)

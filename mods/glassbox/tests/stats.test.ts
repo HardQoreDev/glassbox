@@ -81,9 +81,9 @@ describe('le statistiche di CONTEXT', () => {
   })
 
   test('contesto quasi pieno: quanto cresce a richiesta e quante ne restano', () => {
-    const turns = [turn(1, 'a', 120_000, 0, 1_000), turn(2, 'a', 125_000, 120_000, 1_000), turn(3, 'a', 140_000, 125_000, 1_000)]
+    const turns = [turn(1, 'a', 121_000, 0, 1_000), turn(2, 'a', 126_000, 121_000, 1_000), turn(3, 'a', 141_000, 126_000, 1_000)]
     const s = statsOf(ledger(turns, 20_000), new Map())
-    // Da 121k a 141k in due richieste: 10k a richiesta, 5 per arrivare a 200k.
+    // Come la status line, senza la risposta. Da 121k a 141k in due richieste: 10k a richiesta, 5 per arrivare a 200k.
     expect(row(s, 'in use')).toEqual({ label: 'in use', value: '141k · 71% · +10.0k a request · ~5 to go', level: 'warn' })
     expect(tips(s)).toContain('The context is 71% full, about 5 requests from the limit: /compact at a good stopping point, or /clear before an unrelated task.')
     // Con la compattazione automatica la soglia è la sua.
@@ -126,7 +126,7 @@ describe('le statistiche di CONTEXT', () => {
     const s = statsOf(ledger([turn(1, 'a', 100_000, 0, 1_000), turn(2, 'a', 20_000, 0, 1_000, { compacted: true }), turn(3, 'a', 25_000, 20_000, 1_000)], 10_000), new Map())
     // Da 101k a 20k: la compattazione ne ha liberati 81k.
     expect(row(s, 'compacted')?.value).toBe('1 time · freed 81.0k')
-    expect(row(s, 'in use')?.value).toBe('26.0k · 13% · +5.0k a request · ~34 to go')
+    expect(row(s, 'in use')?.value).toBe('25.0k · 13% · +5.0k a request · ~35 to go')
   })
 })
 

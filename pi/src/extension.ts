@@ -393,9 +393,12 @@ export default function glassbox(pi: any) {
     const usage = usageOf(m.usage)
     turn.answer = textOf(m.content) || turn.answer
     s.end({ usage, stopReason: m.stopReason === 'toolUse' ? 'tool_use' : m.stopReason === 'length' ? 'max_tokens' : 'end_turn' })
-    beat({ lastMs: Date.now(), ctx: usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens + usage.output_tokens, compacted: false })
-    const window = c.getContextUsage?.()?.contextWindow ?? c.model?.contextWindow
-    if (window) await raise('session.measure', { context: { window } }, () => ({})).catch(() => undefined)
+    beat({ lastMs: Date.now(), ctx: usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens, compacted: false })
+    const use = c.getContextUsage?.()
+    const window = use?.contextWindow ?? c.model?.contextWindow
+    // Gli stessi numeri che pi scrive in fondo al terminale.
+    const fill = use?.tokens == null ? {} : { tokens: use.tokens, percent: Math.round(use.percent ?? 0) }
+    if (window) await raise('session.measure', { context: { window, ...fill } }, () => ({})).catch(() => undefined)
   })
 
   pi.on('agent_end', async (_e: unknown, c: any) => {

@@ -9,7 +9,6 @@ import type { Item } from './anatomy'
 import { FULL_SHARE, LONG_LOOP, PRELOAD_SHARE, PRELOAD_TOKENS, UNUSED_MIN_REQUESTS, reclaimable, weightsOf } from './stats'
 import type { Calls, Seen } from './stats'
 import { oneLine } from './ui'
-import { contextAfter } from './vendor/turns'
 import type { Ledger } from './vendor/turns'
 
 // È ora di compattare quando almeno metà della conversazione, e tanti token così,
@@ -135,14 +134,15 @@ const nothing = (text: string): Verdict => ({ state: 'none', title: 'Nothing to 
 export function verdictOf(l: Ledger, calls: Calls, breakdown?: SessionContextBreakdown, seen: Seen = {}, compactedAt?: number): Verdict {
   const done = l.turns.filter(t => t.input !== undefined)
   const last = done.at(-1)
-  const used = last ? contextAfter(last) : undefined
+  // Come la status line: quello che si è mandato, senza la risposta, sulla finestra del modello.
+  const used = last?.input
   if (!last || used === undefined) return nothing('The verdict comes after the first answer.')
   if (compactedAt !== undefined && last.n <= compactedAt) return nothing('Just compacted: the verdict comes with the next request.')
-  const window = breakdown?.rawMaxTokens ?? l.window
+  const window = l.window ?? breakdown?.rawMaxTokens
   const limit = breakdown?.autoCompactThreshold ?? window
   const isFull = limit !== undefined && used > limit * FULL_SHARE
   const inUse = `${roundTokens(used)}${window ? ` of ${roundTokens(window)}` : ''} in use`
-  const full = { state: 'full' as const, title: 'The context is getting full', text: `${inUse}: compact at a stopping point.` }
+  const full = { state: 'full' as const, title: 'The context is getting full', text: `${inUse}: compact at a stopping point${limit !== undefined && limit !== window ? `, or it compacts by itself at ${roundTokens(limit)}` : ''}.` }
   if (seen.sent?.n !== last.n || seen.sent.messages.length === 0)
     return isFull ? { ...full, n: last.n, weighs: [], signs: [] } : nothing('Its messages were not seen going out: the verdict comes with the next request.')
 

@@ -8,8 +8,8 @@ import { h, Fragment } from '../../src/jsx.ts'
 import { C } from './palette';
 import { partAt, partOf, sentMessages } from './context';
 import { recordInfo } from './record';
-import { TABS, statsOf } from './stats';
-import { seenNow, turns } from './turns-state';
+import { FULL_SHARE, TABS, statsOf } from './stats';
+import { contextUse, seenNow, turns } from './turns-state';
 import { cell, fit, len, oneLine, wrapText } from './ui';
 import { barCells, contextAfter, fmtTokens, gist, inputStack } from './vendor/turns';
 const INK = '#f3eeff';
@@ -23,6 +23,8 @@ const STYLE = {
     tool_use: { icon: '⚒', bg: '#5e5e5e', fg: INK },
     truncated: { icon: '✂', bg: '#2b2b2b', fg: '#9a9a9a' },
 };
+// Oltre questa parte del limite la compattazione è vicina.
+const NEAR_SHARE = 0.9;
 const OUTPUT_RAIL = '#8c8c8c';
 const BAR = { system: '#2e1f4d', history: '#5b3fa0', added: '#a78bfa', output: '#9a9a9a', free: '#3a3a3a' };
 // Le voci della legenda: il pezzo del contesto che aprono e il loro colore.
@@ -50,13 +52,12 @@ const NOTHING_YET = 'Nothing yet: the numbers come after the first answer.';
 const KIND_ICON = { results: '⇠', calls: '⚒', replies: '¶', thinking: '✻', prompts: '❯', reminders: '⚑' };
 /** Il testo accanto al titolo: quanto contesto è in uso, e la percentuale. */
 export const turnsInfo = () => {
-    const window = turns.ledger.window;
-    const lastDone = [...turns.ledger.turns].reverse().find(t => t.input !== undefined);
-    const used = lastDone ? contextAfter(lastDone) : undefined;
-    const pct = used !== undefined && window ? Math.round((used / window) * 100) : undefined;
+    const { tokens, window, percent, limit } = contextUse();
+    // Il colore dice quanto manca alla compattazione, che può venire molto prima della fine della finestra.
+    const share = tokens !== undefined && limit ? tokens / limit : 0;
     return [
-        { text: `${fmtTokens(used)} / ${fmtTokens(window)}`, dim: true },
-        ...(pct !== undefined ? [{ text: ` ${pct}%`, color: pct > 80 ? 'red' : pct > 60 ? 'yellow' : 'green' }] : []),
+        { text: `${fmtTokens(tokens)} / ${fmtTokens(window)}`, dim: true },
+        ...(percent !== undefined ? [{ text: ` ${percent}%`, color: share > NEAR_SHARE ? 'red' : share > FULL_SHARE ? 'yellow' : 'green' }] : []),
     ];
 };
 const bytesText = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

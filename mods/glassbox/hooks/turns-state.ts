@@ -2,7 +2,7 @@
 // (claude-code-templates, hooks/turn-inspector.tsx): ogni richiesta al modello
 // è un turno, con il suo input e il suo output. Gli hook osservano soltanto:
 // ogni evento passa avanti com'è.
-import type { EngineInterface, On, SessionContextBreakdown, ToolCallInput, ToolCallResult } from 'claude-code'
+import type { EngineInterface, On, SessionContextBreakdown, SessionContextUsage, ToolCallInput, ToolCallResult } from 'claude-code'
 
 import { outputOf, pruneContext, recordChunk, recordSent, registerContext, resetContext, sentMessages, toolsSeen } from './context'
 import type { ApiMessage } from './context'
@@ -30,6 +30,8 @@ export const turns = {
   // La tendina delle statistiche in cima alla sezione, e la sua vista.
   showStats: false,
   statsTab: 'health' as Tab,
+  // Quanto è pieno il contesto come lo misura il motore, e lo dice la status line.
+  measured: undefined as SessionContextUsage | undefined,
   // Il contesto per categoria come lo divide /context, dopo l'ultimo turno.
   breakdown: undefined as SessionContextBreakdown | undefined,
   // Le chiamate agli strumenti della sessione, riuscite e fallite.
@@ -51,6 +53,21 @@ const safeJson = (v: unknown): string => {
 /** L'ultima richiesta con la risposta arrivata. */
 export const lastDone = (): Turn | undefined => [...turns.ledger.turns].reverse().find(t => t.input !== undefined)
 
+/**
+ * Quanto contesto è in uso, con gli stessi numeri della status line: l'input
+ * dell'ultima richiesta sulla finestra del modello, senza la risposta. Senza la
+ * misura del motore, dal registro; dopo una compattazione, niente fino alla
+ * richiesta dopo. `limit` è dove il motore compatta da solo, se è prima.
+ */
+export function contextUse(): { tokens?: number; window?: number; percent?: number; limit?: number } {
+  const window = turns.measured?.window ?? turns.ledger.window
+  const last = lastDone()
+  const isCompacted = turns.compactedAt !== undefined && last !== undefined && last.n <= turns.compactedAt
+  const tokens = turns.measured?.tokens ?? (isCompacted ? undefined : last?.input)
+  const percent = tokens === undefined ? undefined : (turns.measured?.percent ?? (window ? Math.round((tokens / window) * 100) : undefined))
+  return { tokens, window, percent, limit: turns.breakdown?.autoCompactThreshold ?? window }
+}
+
 /** Quello che la tendina sa oltre al registro: i messaggi dell'ultima richiesta vista partire, i subagent, gli skill. */
 export function seenNow(): Seen {
   const last = lastDone()
@@ -66,13 +83,17 @@ export async function startTurns($: EngineInterface): Promise<void> {
   turns.follow = true
   turns.breakdown = undefined
   turns.compactedAt = undefined
+  turns.measured = undefined
   turns.showDetails = false
   turns.calls.clear()
   turns.agents.clear()
   turns.skills.clear()
   resetContext()
   const usage = await $.session.usage().catch(() => undefined)
-  if (usage) turns.ledger.window = usage.context.window
+  if (usage) {
+    turns.ledger.window = usage.context.window
+    turns.measured = usage.context
+  }
   // il primo turno di una sessione nuova misura quello che ogni richiesta porta con sé
   turns.ledger.isFresh = (await $.session.messages().catch(() => [1])).length === 0
 }
@@ -176,6 +197,7 @@ export const registerTurns = (on: On): void => {
       const usage = await $.session.usage({ breakdown: 'summary', columns: COLUMNS }).catch(() => undefined)
       const system = systemTokens(usage?.context.breakdown?.categories ?? [])
       if (system !== undefined) turns.ledger.system = system
+      if (usage) turns.measured = usage.context
       if (usage?.context.breakdown) turns.breakdown = usage.context.breakdown
       redraw($)
       void recordTurn($, { breakdown: usage?.context.breakdown, calls: turns.calls, agents: turns.agents })
@@ -203,10 +225,10 @@ export const registerTurns = (on: On): void => {
 
   on('session.measure', async ($, e, next) => {
     const r = await next(e)
-    if (e.context.window !== turns.ledger.window) {
-      turns.ledger.window = e.context.window
-      redraw($)
-    }
+    const was = turns.measured
+    turns.measured = e.context
+    turns.ledger.window = e.context.window
+    if (was?.window !== e.context.window || was.tokens !== e.context.tokens) redraw($)
     return r
   })
 }
