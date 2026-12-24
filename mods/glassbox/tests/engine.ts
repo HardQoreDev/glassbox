@@ -74,7 +74,7 @@ export const COMMITTED: Record<string, string> = {}
 const NUMSTAT = '3\t1\tsrc/app.ts\0'
 
 const entry = (name: string, kind: 'dir' | 'file'): FsEntry => ({ name, kind, size: 10, mtimeMs: 1, isLink: false })
-const DIRS: Record<string, FsEntry[]> = {
+export const DIRS: Record<string, FsEntry[]> = {
   '/r': [entry('src', 'dir'), entry('node_modules', 'dir'), entry('.git', 'dir'), entry('notes.md', 'file')],
   '/r/src': [entry('app.ts', 'file')],
   '/r/node_modules': [],
