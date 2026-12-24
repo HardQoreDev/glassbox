@@ -1,0 +1,67 @@
+import { h, Fragment } from '../../src/jsx.ts'
+// CONTEXT come si apre: l'avviso con quello che conviene fare, cosa pesa, se
+// Claude è in carreggiata. Le richieste una per una, le statistiche e l'analisi
+// stanno dietro `details`.
+import { C } from './palette';
+import { fit, len, wrapText } from './ui';
+import { roundTokens } from './verdict';
+import { BESIDE_MIN, banner, besideLines, blank, cardLines } from './view-cards';
+const TONE = { none: 'good', good: 'good', compact: 'warn', full: 'warn', circles: 'bad' };
+const SIGN = () => ({
+    bad: { mark: '!', color: C.bad },
+    warn: { mark: '!', color: C.warn },
+    info: { mark: '·', color: C.dim },
+    good: { mark: '✓', color: C.ok },
+});
+// Il peso a destra della sua colonna: ` 22k`.
+const SIZE_W = 5;
+/** Le voci: il peso e il nome, e il motivo a destra se ci sta (`isWide`), se no sotto. */
+function weighRows(w, list, isWide, open) {
+    const whyW = isWide ? Math.max(0, ...list.map(x => len(x.why))) + 2 : 0;
+    const nameW = Math.max(6, w - SIZE_W - 3 - whyW);
+    return list.flatMap((x, i) => {
+        const size = { text: `${roundTokens(x.tokens).padStart(SIZE_W)}  `, color: x.isWaste ? C.warn : C.dim, bold: true };
+        const text = fit(x.name, nameW);
+        const at = x.at;
+        const name = { text, color: C.ink, ...(at ? { key: `weigh:${i}`, label: `Open ${x.name}`, press: () => open(at) } : {}) };
+        if (isWide)
+            return [[size, name, { text: `${' '.repeat(nameW - len(text))}${x.why.padStart(whyW)}`, color: C.dim }]];
+        return [[size, name], [{ text: `${' '.repeat(SIZE_W + 2)}${fit(x.why, nameW)}`, color: C.dim }]];
+    });
+}
+const signRows = (w, list) => list.flatMap(s => {
+    const { mark, color } = SIGN()[s.level];
+    return wrapText(s.text, Math.max(8, w - 4)).map((t, i) => [{ text: i === 0 ? ` ${mark} ` : '   ', color, bold: true }, { text: t, color: s.level === 'good' ? C.ok : C.ink }]);
+});
+export function verdictLines(w, v, act, isTight = false) {
+    const actions = v.state === 'circles'
+        ? [
+            { key: 'verdict-approach', label: 'new approach', press: act.approach },
+            { key: 'verdict-rewind', label: 'rewind', press: act.rewind },
+        ]
+        : v.state === 'compact' || v.state === 'full'
+            ? [
+                { key: 'verdict-compact', label: 'compact', press: act.compact },
+                { key: 'verdict-fresh', label: 'start fresh', press: act.fresh },
+            ]
+            : [];
+    const mark = v.state === 'good' ? '✓' : v.state === 'none' ? '·' : '!';
+    const out = banner(w, TONE[v.state], mark, v.title, v.text, actions, isTight);
+    if (v.weighs.length === 0 && v.signs.length === 0)
+        return out;
+    const isCalm = v.signs.every(s => s.level === 'good');
+    const weighs = (width, isWide) => ({ title: 'WHAT WEIGHS', color: C.turns, rows: v.weighs.length ? weighRows(width, v.weighs, isWide, act.open) : [[{ text: ' nothing yet', color: C.dim }]] });
+    const track = (width) => ({ title: isCalm ? 'ON TRACK' : 'ON TRACK?', color: C.turns, rows: signRows(width, v.signs) });
+    out.push(blank);
+    // Affiancate quando i segnali sono i due ✓, che stanno in poche colonne; se
+    // c'è qualcosa da dire, i segnali vanno prima e a tutta larghezza.
+    if (isCalm && w >= BESIDE_MIN) {
+        const left = w - 24;
+        return [...out, ...besideLines(w, left, weighs(left, false), track(23))];
+    }
+    const isWide = w >= 46;
+    const cards = [cardLines(w, track(w)), cardLines(w, weighs(w, isWide))];
+    if (isCalm)
+        cards.reverse();
+    return [...out, ...cards[0], blank, ...cards[1]];
+}

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { C, PALETTES, PALETTE_IDS, contrast, headBg, openBg, usePalette } from '../hooks/palette'
+import { buttonColors, toneColors } from '../hooks/view-cards'
 import { PANE, STORE, fakeEngine, settle, start } from './engine'
 
 const SECTIONS = ['hooks', 'graph', 'files', 'turns', 'sessions', 'team', 'vox', 'synth'] as const
@@ -38,6 +39,16 @@ describe('le palette', () => {
       need(`${id} alert`, C.alertInk, C.alertBg)
       need(`${id} waiting`, C.warn, C.waitBg)
       need(`${id} waiting text`, C.ink, C.waitBg)
+      // Le schede: l'avviso nei suoi tre toni, i pulsanti pieni.
+      for (const tone of ['good', 'warn', 'bad'] as const) {
+        const t = toneColors(tone)
+        need(`${id} ${tone} title`, t.ink, t.head)
+        need(`${id} ${tone} text`, t.text, t.body)
+        for (const isMain of [true, false]) {
+          const b = buttonColors(tone, isMain)
+          need(`${id} ${tone} button ${isMain}`, b.ink, b.ground)
+        }
+      }
     }
     usePalette('original')
     expect(low).toEqual([])

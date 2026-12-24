@@ -21,7 +21,7 @@ const HEAVY_AVERAGE = 5_000;
 // l'elenco degli skill, le descrizioni degli agenti.
 export const HEAVY_SOURCE = 5_000;
 // Dopo tante richieste uno strumento mai chiamato si può dire inutile qui.
-const UNUSED_MIN_REQUESTS = 5;
+export const UNUSED_MIN_REQUESTS = 5;
 // Le chiamate fallite o negate, su almeno qualche chiamata.
 export const FAILED_SHARE = 0.2;
 const FAILED_MIN_CALLS = 5;
@@ -62,6 +62,24 @@ const NARROWER = {
     Agent: 'ask the agent for a shorter report',
 };
 const empty = () => ({ health: [], fill: [], waste: [], flow: [], tools: [] });
+/** I blocchi di una richiesta e quanto pesano: i caratteri danno le proporzioni, il totale vero è l'input meno quello di prima della conversazione. */
+export function weightsOf(messages, input, preloaded) {
+    const a = anatomyOf(messages);
+    const est = a.chars / CHARS_PER_TOKEN;
+    const measured = input !== undefined && preloaded !== undefined ? input - preloaded : undefined;
+    const ratio = measured !== undefined && est > 0 ? measured / est : 1;
+    const factor = ratio > 1 / 3 && ratio < 3 ? ratio : 1;
+    const tok = (x) => (x.chars / CHARS_PER_TOKEN) * factor;
+    const sum = (list) => [...list].reduce((s, x) => s + tok(x), 0);
+    return { a, tok, sum, conversation: sum(a.items), isScaled: factor !== 1 };
+}
+/** Le risposte che si possono togliere: vecchie, copie in più, fallite; `all` le conta una volta sola. */
+export function reclaimable(items) {
+    const stale = items.filter(x => x.kind === 'results' && x.age >= STALE_AGE);
+    const copies = repeats(items);
+    const failed = items.filter(x => x.kind === 'results' && x.isError);
+    return { stale, copies, failed, all: new Set([...stale, ...copies, ...failed]) };
+}
 export function statsOf(l, calls, breakdown, seen = {}) {
     const done = l.turns.filter(t => t.input !== undefined);
     const window = breakdown?.rawMaxTokens ?? l.window;
@@ -146,15 +164,7 @@ export function statsOf(l, calls, breakdown, seen = {}) {
     // L'ultima richiesta blocco per blocco: di cosa è fatta, cosa pesa, cosa si può togliere.
     const sentTurn = seen.sent ? done.find(t => t.n === seen.sent?.n) : undefined;
     if (seen.sent && seen.sent.messages.length > 0) {
-        const a = anatomyOf(seen.sent.messages);
-        // I caratteri danno solo le proporzioni: il totale vero è l'input meno quello di prima della conversazione.
-        const est = a.chars / CHARS_PER_TOKEN;
-        const measured = sentTurn?.input !== undefined && preloaded !== undefined ? sentTurn.input - preloaded : undefined;
-        const ratio = measured !== undefined && est > 0 ? measured / est : 1;
-        const factor = ratio > 1 / 3 && ratio < 3 ? ratio : 1;
-        const tok = (x) => (x.chars / CHARS_PER_TOKEN) * factor;
-        const sum = (list) => [...list].reduce((s, x) => s + tok(x), 0);
-        const conversation = sum(a.items);
+        const { a, sum, tok, conversation, isScaled } = weightsOf(seen.sent.messages, sentTurn?.input, preloaded);
         const byKind = (kind) => a.items.filter(x => x.kind === kind);
         const kinds = ['results', 'calls', 'replies', 'thinking', 'prompts', 'reminders'];
         const slices = [
@@ -170,12 +180,10 @@ export function statsOf(l, calls, breakdown, seen = {}) {
             const since = seen.sent.n - x.age;
             return { label: x.label, kind: x.kind, tokens: tok(x), message: x.message, block: x.block, ...(since >= first ? { since } : {}) };
         });
-        const fill = { n: seen.sent.n, total: slices.reduce((s, x) => s + x.tokens, 0), slices, heaviest, isScaled: factor !== 1 };
+        const fill = { n: seen.sent.n, total: slices.reduce((s, x) => s + x.tokens, 0), slices, heaviest, isScaled };
         // Quello che si può togliere: vecchio, ripetuto o fallito, contato una volta sola.
-        const stale = a.items.filter(x => x.kind === 'results' && x.age >= STALE_AGE);
-        const copies = repeats(a.items);
-        const failed = a.items.filter(x => x.kind === 'results' && x.isError);
-        const reclaim = sum(new Set([...stale, ...copies, ...failed]));
+        const { stale, copies, failed, all } = reclaimable(a.items);
+        const reclaim = sum(all);
         const reclaimRow = reclaim > 0 ? { label: 'reclaimable', value: `~${k(reclaim)} · ${pct(reclaim, conversation)} of the conversation` } : { label: 'reclaimable', value: 'nothing stale, repeated or failed', level: 'good' };
         rows.health.push(reclaimRow);
         const wasteRows = [reclaimRow];

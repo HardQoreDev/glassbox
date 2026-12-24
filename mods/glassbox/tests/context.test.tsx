@@ -52,6 +52,7 @@ describe('quello che entra nel contesto', () => {
       await settle()
       await ui.redraw()
     }
+    await open('turns-details')
     const has = async (text: string | RegExp) => expect(await ui.find({ type: 'Text', text })).toBeDefined()
 
     // new: la risposta dello strumento, al posto delle sezioni.
@@ -113,7 +114,7 @@ describe('quello che entra nel contesto', () => {
     await ui.unmount()
   })
 
-  test('senza wrap le righe lunghe si leggono con lo slider', async ($, on) => {
+  test('senza wrap le righe lunghe si leggono con lo slider', { timeoutMs: 20_000 }, async ($, on) => {
     fakeEngine(on)
     await start($)
     await twoSteps($)
@@ -123,6 +124,8 @@ describe('quello che entra nel contesto', () => {
     for (;;) if ((await s.next()).done) break
     await settle()
     const ui = await $.ui.mount({ ...TALL, surface: 'terminal' })
+    await ui.press({ key: 'turns-details' })
+    await ui.redraw()
     await ui.press({ key: 'context:new' })
     await settle()
     await ui.redraw()
@@ -169,6 +172,7 @@ describe('quello che entra nel contesto', () => {
     const has = async (...texts: (string | RegExp)[]) => {
       for (const text of texts) expect(await ui.find({ type: 'Text', text })).toBeDefined()
     }
+    await tab('turns-details')
     await tab('turns-stats')
     // health, la vista di partenza: i numeri che contano e tutti i consigli.
     await has('health', 'fill', 'waste', 'flow', 'tools', /^in use/, /^preloaded/, /^reclaimable/, /^cache/, 'tips')
@@ -215,7 +219,7 @@ describe('quello che entra nel contesto', () => {
     await settle()
 
     const ui = await $.ui.mount({ ...TALL, surface: 'terminal' })
-    for (const key of ['section:hooks', 'section:graph', 'section:files', 'turns-stats', 'stats-tab:fill']) {
+    for (const key of ['section:hooks', 'section:graph', 'section:files', 'turns-details', 'turns-stats', 'stats-tab:fill']) {
       await ui.press({ key })
       await ui.redraw()
     }

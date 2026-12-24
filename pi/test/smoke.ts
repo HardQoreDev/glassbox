@@ -33,9 +33,23 @@ function layoutChecks() {
       h('Text', null, ' '),
       h('Box', { width: 10, height: 1, overflow: 'hidden', backgroundColor: '#1d2733' }, h('Button', { key: 'tile:graph', plain: true, onPress: () => undefined }, h('Text', { backgroundColor: '#1d2733' }, ' GIT'))),
     ),
+    // Una riga delle schede: una scheda con un pulsante pieno, una colonna, un'altra scheda.
+    h(
+      'Box',
+      { flexDirection: 'row', height: 1, overflow: 'hidden' },
+      h(
+        'Box',
+        { width: 20, height: 1, flexDirection: 'row', overflow: 'hidden', backgroundColor: '#2a2208' },
+        h('Text', { backgroundColor: '#2a2208' }, '   '),
+        h('Button', { key: 'verdict-compact', plain: true, label: 'compact', onPress: () => undefined }, h('Text', { color: '#0d1117', backgroundColor: '#ffb000' }, ' compact ')),
+        h('Text', { backgroundColor: '#2a2208' }, ' '.repeat(8)),
+      ),
+      h('Text', null, ' '),
+      h('Box', { width: 12, height: 1, flexDirection: 'row', overflow: 'hidden', backgroundColor: '#161b22' }, h('Text', { backgroundColor: '#161b22' }, ' no loops'), h('Text', { backgroundColor: '#161b22' }, '   ')),
+    ),
   )
   const lines = layout(tree, 40, 'truecolor')
-  check('una riga per elemento, tre per il blocco', lines.length === 8, lines.length)
+  check('una riga per elemento, tre per il blocco', lines.length === 9, lines.length)
   check('il titolo', plain(lines[0]!.text) === '▌ GIT  main', plain(lines[0]!.text))
   check('il pulsante del titolo si clicca dove è scritto', lines[0]!.regions[0]?.x0 === 2 && lines[0]!.regions[0]?.x1 === 5, lines[0]!.regions)
   lines[0]!.regions[0]?.button.press()
@@ -49,6 +63,9 @@ function layoutChecks() {
   check('le finestre della griglia restano larghe quanto devono', plain(grid.text).startsWith(`${' FILES'.padEnd(10)} ${' GIT'.padEnd(10)}`), plain(grid.text))
   check('la finestra ha il suo sfondo', grid.text.includes('\x1b[48;2;22;48;42m'), grid.text)
   check('la seconda finestra si clicca dov\'è', grid.regions.some(r => r.x0 === 11), grid.regions)
+  const card = lines[8]!
+  check('due schede affiancate sulla stessa riga', plain(card.text).trimEnd() === '    compact           no loops', plain(card.text))
+  check('il pulsante pieno si clicca dov\'è, con il suo sfondo', card.regions.some(r => r.x0 === 3) && card.text.includes('\x1b[48;2;255;176;0m'), card.regions)
 }
 
 export default function (pi: any) {

@@ -285,6 +285,8 @@ export default function glassbox(pi: any) {
     host.name = 'pi'
     host.resume = (id: string) => `pi --session ${id}`
     host.hidden = ['hooks']
+    host.clear = '/new'
+    host.rewind = '/tree'
     // La versione di Glassbox in pi è quella del pacchetto (package.json), non quella del mod di Claude Code.
     try {
       host.version = String(JSON.parse(readFileSync(join(root, '..', '..', 'package.json'), 'utf8')).version ?? '')
@@ -310,6 +312,8 @@ export default function glassbox(pi: any) {
         if (!messages.some((m: any) => m.role === 'user' || m.role === 'assistant')) return { isAnswered: false, reason: 'nothing-to-fork' }
         return ask(ctx.model, { messages: [...convertToLlm(messages as never), question(r.prompt)] }, {})
       },
+      draft: () => ctx.ui.getEditorText?.() ?? '',
+      fill: text => ctx.ui.setEditorText(text),
       toast: text => ctx.ui.notify(text, 'info'),
       log,
       invalidate: () => void rerender(),
@@ -401,7 +405,10 @@ export default function glassbox(pi: any) {
     await raise('turn.complete', { answer: turn.answer, turnId: turn.id, durationMs: 0, isAborted: false, reason: 'answer' }, ev => ({ text: ev.answer })).catch(err => log(`turn.complete: ${err}`))
   })
 
-  pi.on('session_compact', () => beat({ compacted: true }))
+  pi.on('session_compact', async () => {
+    beat({ compacted: true })
+    if (engine) await raise('session.compact', { trigger: 'manual', messages: [] }, () => ({ messages: [] })).catch(err => log(`session.compact: ${err}`))
+  })
 
   // Uno strumento: Glassbox guarda il file prima e dopo, quindi pi aspetta che
   // abbia finito di guardare prima di farlo partire.

@@ -44,6 +44,7 @@ describe("l'analisi del contesto", () => {
       if (!(await ui.find({ type: 'Text', text }))) throw new Error(`not drawn: ${text}\n${JSON.stringify(await ui.findAll({ type: 'Text' }).then(l => l.map(x => x.text)))}`)
     }
 
+    await press('turns-details')
     await press('turns-analyze')
     expect(FORK.prompts).toHaveLength(1)
     expect(FORK.prompts[0]).toContain('request #1')

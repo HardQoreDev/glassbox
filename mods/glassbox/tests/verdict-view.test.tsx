@@ -1,0 +1,153 @@
+import { describe, expect, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import { DRAFT, MESSAGES, PANE, REPLIES, STORE, fakeEngine, settle, start } from './engine'
+
+const MSGS = [{ role: 'user', text: 'riassunto', toolUses: [] }] as never
+const PROPS = { ...PANE.props, bodyColumns: 64, scroll: { offset: 0, bodyRows: 40 } }
+
+// Un prompt solo, una richiesta per ogni comando e l'ultima che chiude.
+async function run($: Engine, results: { command: string; text: string; error?: boolean }[]) {
+  MESSAGES.length = 0
+  REPLIES.length = 0
+  MESSAGES.push({ role: 'user', content: [{ type: 'text', text: 'sistema il login' }] })
+  await $.turn.start({ text: 'sistema il login', turnId: 't1' })
+  let input = 14_500
+  for (let i = 0; i <= results.length; i++) {
+    REPLIES.push({ chunks: [{ kind: 'text', index: 0, text: 'ok' }], usage: [input, 0, 10] })
+    const step = $.turn.step({ turnId: 't1', index: i, model: 'claude-opus-5-5', messageCount: MESSAGES.length })
+    for (;;) if ((await step.next()).done) break
+    const r = results[i]
+    if (!r) break
+    MESSAGES.push(
+      { role: 'assistant', content: [{ type: 'tool_use', id: `u${i}`, name: 'Bash', input: { command: r.command, description: `take ${i}` } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: `u${i}`, content: r.text, ...(r.error ? { is_error: true } : {}) }] },
+    )
+    input += Math.round(r.text.length / 4)
+  }
+  await settle()
+}
+
+type Node = { type?: string; props?: Record<string, unknown>; children?: unknown }
+const textOf = (n: unknown): string => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(textOf).join('') : n && typeof n === 'object' ? textOf((n as Node).children) : '')
+const rowsOf = async (ui: { drawn: () => Promise<unknown> }) => (((await ui.drawn()) as Node).children as unknown[]).map(textOf)
+
+describe('la finestra CONTEXT', () => {
+  test('è ora di compattare: le schede, il comando nel prompt, i dettagli dietro il loro pulsante', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    delete STORE.sections
+    DRAFT.text = ''
+    DRAFT.fills.length = 0
+    fakeEngine(on)
+    await start($)
+    await run($, [...[1, 2, 3, 4].map(i => ({ command: 'npm test', text: `${i}`.padEnd(56_000, 'x') })), ...Array.from({ length: 10 }, (_, i) => ({ command: `echo ${i}`, text: 'ok' }))])
+    const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
+    await ui.press({ key: 'tile:turns' })
+    await ui.redraw()
+    const rows = await rowsOf(ui)
+    const from = rows.findIndex(r => r.includes('Good moment to compact'))
+    expect(from).toBeGreaterThan(0)
+    // Le righe delle schede sono larghe uguali e stanno nel pannello.
+    const body = rows.slice(from, from + 12)
+    expect([...new Set(body.map(r => Array.from(r).length).filter(n => n > 10))]).toEqual([64])
+    expect(body.join('\n')).toMatch(/56k of \d+k is old or repeated output\./)
+    expect(body.join('\n')).toMatch(/WHAT WEIGHS +ON TRACK/)
+    expect(body.join('\n')).toMatch(/56k {2}npm test, 4 old runs/)
+    // Le richieste una per una non si vedono finché non si chiede.
+    expect(await ui.find({ key: 'turn:1' })).toBeUndefined()
+    expect(await ui.find({ key: 'turns-analyze' })).toBeUndefined()
+
+    await ui.press({ key: 'verdict-compact' })
+    await settle()
+    expect(DRAFT.fills).toHaveLength(1)
+    expect(DRAFT.text).toStartWith('/compact Keep the task (sistema il login)')
+    // Quello che ha scritto il pulsante si sostituisce; quello che ha scritto la persona no.
+    await ui.press({ key: 'verdict-fresh' })
+    await settle()
+    expect(DRAFT.text).toContain('I will run /clear and paste it.')
+    DRAFT.text = 'una mia frase'
+    await ui.press({ key: 'verdict-compact' })
+    await settle()
+    expect(DRAFT.text).toBe('una mia frase')
+
+    // Una voce apre il suo blocco.
+    await ui.press({ key: 'weigh:0' })
+    await settle()
+    await ui.redraw()
+    expect(await ui.find({ type: 'Text', text: /^▸ tool_result · Bash/ })).toBeDefined()
+    await ui.press({ key: 'context-back' })
+    await ui.redraw()
+
+    await ui.press({ key: 'turns-details' })
+    await ui.redraw()
+    expect(await ui.find({ key: 'turn:15' })).toBeDefined()
+    expect(await ui.find({ key: 'turns-analyze' })).toBeDefined()
+    expect(await ui.find({ key: 'verdict-compact' })).toBeUndefined()
+    await ui.press({ key: 'turns-details' })
+    await ui.redraw()
+    expect(await ui.find({ key: 'verdict-compact' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('una compattazione toglie il verdetto fino alla richiesta dopo; una precalcolata o saltata no', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    fakeEngine(on)
+    const answer: { skip?: string } = {}
+    on('session.compact', () => (answer.skip ? { skip: answer.skip } : { messages: MSGS }))
+    await start($)
+    await run($, [{ command: 'ls', text: 'ok' }])
+    const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
+    await ui.press({ key: 'tile:turns' })
+    const title = async () => {
+      await ui.redraw()
+      return (await rowsOf(ui)).join('\n')
+    }
+    expect(await title()).toContain('Keep going')
+    // Il titolo della finestra non ripete i numeri che l'avviso e la griglia dicono già.
+    expect(await title()).not.toMatch(/k \/ 200k/)
+    answer.skip = 'no'
+    await $.session.compact({ trigger: 'manual', messages: MSGS })
+    expect(await title()).toContain('Keep going')
+    delete answer.skip
+    await $.session.compact({ trigger: 'precompute', messages: MSGS })
+    expect(await title()).toContain('Keep going')
+    await $.session.compact({ trigger: 'manual', messages: MSGS })
+    expect(await title()).toContain('Just compacted')
+    await ui.unmount()
+  })
+
+  test('nella lista, dove le righe sono poche, i pulsanti si vedono', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'list'
+    fakeEngine(on)
+    await start($)
+    await run($, [...[1, 2, 3, 4].map(i => ({ command: 'npm test', text: `${i}`.padEnd(56_000, 'x') })), ...Array.from({ length: 10 }, (_, i) => ({ command: `echo ${i}`, text: 'ok' }))])
+    const ui = await $.ui.mount({ ...PANE, props: { ...PROPS, scroll: { offset: 0, bodyRows: 30 } }, surface: 'terminal' })
+    expect(await ui.find({ key: 'verdict-compact' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('Claude gira in tondo: i segnali prima, e i pulsanti per cambiare strada', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    DRAFT.text = ''
+    DRAFT.fills.length = 0
+    fakeEngine(on)
+    await start($)
+    await run($, [1, 2, 3].map(i => ({ command: 'npm test', text: `Exit code 1\nexpected 200, got 401 (${i} ms)`, error: true })))
+    const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'desktop' })
+    // Con CONTEXT chiusa lo dice un avviso sopra la griglia, che la apre; aperta, lo dice lei.
+    expect((await ui.find({ key: 'alert:circles' }))?.text).toContain('Going in circles? npm test failed 3 times')
+    await ui.press({ key: 'alert:circles' })
+    await ui.redraw()
+    expect(await ui.find({ key: 'alert:circles' })).toBeUndefined()
+    const text = (await rowsOf(ui)).join('\n')
+    expect(text).toContain('Claude may be going in circles')
+    expect(text.indexOf('ON TRACK?')).toBeLessThan(text.indexOf('WHAT WEIGHS'))
+    await ui.press({ key: 'verdict-approach' })
+    await settle()
+    expect(DRAFT.text).toStartWith('Stop: npm test has failed 3 times in a row')
+    await ui.press({ key: 'verdict-rewind' })
+    await settle()
+    expect(DRAFT.text).toBe('/rewind')
+    await ui.unmount()
+  })
+})

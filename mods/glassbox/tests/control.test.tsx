@@ -75,7 +75,7 @@ describe('i caratteri di controllo che arrivano da fuori', () => {
     await settle()
 
     const ui = await $.ui.mount({ ...TALL, surface: 'terminal' })
-    for (const key of ['section:hooks', 'section:graph', 'section:files', 'turns-stats', 'stats-tab:fill']) {
+    for (const key of ['section:hooks', 'section:graph', 'section:files', 'turns-details', 'turns-stats', 'stats-tab:fill']) {
       await ui.press({ key })
       await settle()
       await ui.redraw()

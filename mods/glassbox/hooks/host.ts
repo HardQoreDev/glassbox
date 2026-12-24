@@ -9,6 +9,9 @@ export const host = {
   resume: (sessionId: string): string => `claude --resume ${sessionId}`,
   /** Le sezioni che l'agente non ha: in pi non ci sono hook da shell. */
   hidden: [] as string[],
+  /** I comandi che ricominciano da capo e che tornano indietro nella conversazione. */
+  clear: '/clear',
+  rewind: '/rewind',
   /** Il modello piccolo che scrive prosa e sintesi in fast, come lo chiama il pannello. */
   fast: 'Haiku',
   /** La versione da mostrare nel titolo; senza, quella del plugin di Claude Code. In pi è quella del pacchetto. */

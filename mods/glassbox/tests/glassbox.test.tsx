@@ -36,7 +36,10 @@ describe('la barra', () => {
       expect(await ui.find({ type: 'Text', text: / M:1/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: / \+3/ })).toBeDefined()
 
-      // i turni: il prompt e la sua richiesta
+      // i turni, dietro details: il prompt e la sua richiesta
+      expect(await ui.find({ key: 'turn:1' })).toBeUndefined()
+      await ui.press({ key: 'turns-details' })
+      await ui.redraw()
       expect(await ui.find({ type: 'Text', text: /sistema il login/ })).toBeDefined()
       expect(await ui.find({ key: 'turn:1' })).toBeDefined()
       await ui.unmount()
