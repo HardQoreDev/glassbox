@@ -17,6 +17,17 @@ const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
 
 function layoutChecks() {
   let pressed = 0
+  const tile = (id: string, name: string, value: string, bg: string) =>
+    h(
+      'Box',
+      { width: 12, height: 2, flexDirection: 'column', overflow: 'hidden' },
+      h('Box', { position: 'absolute', width: 12, height: 2, flexDirection: 'column' }, h('Box', { height: 1, backgroundColor: bg }, h('Text', null, ' '))),
+      h(
+        'Button',
+        { key: `tile:${id}`, plain: true, onPress: () => pressed++ },
+        h('Box', { flexDirection: 'column', width: 11 }, ...[name, value].map(t => h('Box', { width: 11, height: 1, flexDirection: 'row', backgroundColor: bg }, h('Text', { bold: true }, t)))),
+      ),
+    )
   const tree = h(
     'Box',
     { flexDirection: 'column' },
@@ -25,13 +36,13 @@ function layoutChecks() {
     h('Box', { height: 1, overflow: 'hidden' }, h('Text', null, 'x'.repeat(100))),
     h('Box', { flexDirection: 'row', height: 3 }, h('Box', { width: 10, height: 3 }, h('Code', { source: '@@ a\n+uno\n-due', format: 'diff' })), h('Box', { flexDirection: 'column', width: 1, height: 3 }, h('Text', null, '│'), h('Text', null, '│'), h('Text', null, '│'))),
     h('Box', { flexDirection: 'row' }, h('Text', null, '  '), h('Input', { key: 'field', value: 'testo', rows: 2 })),
-    // Una fila della griglia: finestre larghe fisse, con il loro sfondo, che si cliccano.
+    // Una fila della griglia: finestre alte due righe, ognuna un pulsante solo.
     h(
       'Box',
-      { flexDirection: 'row', height: 1, overflow: 'hidden' },
-      h('Box', { width: 10, height: 1, overflow: 'hidden', backgroundColor: '#16302a' }, h('Button', { key: 'tile:files', plain: true, onPress: () => pressed++ }, h('Text', { color: '#e6edf3', backgroundColor: '#16302a', bold: true }, ' FILES'))),
-      h('Text', null, ' '),
-      h('Box', { width: 10, height: 1, overflow: 'hidden', backgroundColor: '#1d2733' }, h('Button', { key: 'tile:graph', plain: true, onPress: () => undefined }, h('Text', { backgroundColor: '#1d2733' }, ' GIT'))),
+      { flexDirection: 'row', height: 2, overflow: 'hidden' },
+      tile('files', 'FILES', '3 changed', '#16302a'),
+      h('Box', { width: 1, height: 2 }, h('Text', null, ' ')),
+      tile('graph', 'GIT', 'in sync', '#1d2733'),
     ),
     // Una riga delle schede: una scheda con un pulsante pieno, una colonna, un'altra scheda.
     h(
@@ -49,21 +60,27 @@ function layoutChecks() {
     ),
   )
   const lines = layout(tree, 40, 'truecolor')
-  check('una riga per elemento, tre per il blocco', lines.length === 9, lines.length)
+  check('una riga per elemento, tre per il blocco, due per la griglia', lines.length === 10, lines.length)
   check('il titolo', plain(lines[0]!.text) === '▌ GIT  main', plain(lines[0]!.text))
   check('il pulsante del titolo si clicca dove è scritto', lines[0]!.regions[0]?.x0 === 2 && lines[0]!.regions[0]?.x1 === 5, lines[0]!.regions)
   lines[0]!.regions[0]?.button.press()
   check('il clic arriva al pulsante', pressed === 1)
   check('un pulsante con la cornice', plain(lines[1]!.text) === '[ CP ]', plain(lines[1]!.text))
+  check('senza fuoco niente è invertito', !lines.some(l => l.text.includes('\x1b[7m')))
   check('una riga lunga è tagliata', visibleWidth(lines[2]!.text) === 40, visibleWidth(lines[2]!.text))
   check('codice e scorrimento fianco a fianco', plain(lines[4]!.text) === '+uno      │', plain(lines[4]!.text))
   check('il campo di testo', lines[6]!.field?.key === 'field' && lines[6]!.field.x === 2 && lines[6]!.field.width === 38, lines[6]!.field)
   check('il pulsante con il fuoco è invertito', layout(tree, 40, 'truecolor', 'title')[0]!.text.includes('\x1b[7m'))
   const grid = lines[7]!
-  check('le finestre della griglia restano larghe quanto devono', plain(grid.text).startsWith(`${' FILES'.padEnd(10)} ${' GIT'.padEnd(10)}`), plain(grid.text))
+  check('le finestre della griglia restano larghe quanto devono', plain(grid.text).startsWith(`${' FILES'.padEnd(12)} ${' GIT'.padEnd(12)}`), plain(grid.text))
+  check('il valore sta sotto il nome', plain(lines[8]!.text).startsWith(`${' 3 changed'.padEnd(12)} ${' in sync'.padEnd(12)}`), plain(lines[8]!.text))
+  for (const y of [7, 8]) lines[y]!.regions.find(r => r.x0 === 0 && r.x1 === 12)?.button.press()
+  check('una finestra si clicca da tutte e due le righe', pressed === 3, pressed)
+  const lit = layout(tree, 40, 'truecolor', 'tile:files')
+  check('con il fuoco si accende tutta, e solo lei', [7, 8].every(y => lit[y]!.text.includes('\x1b[7m') && lit[y]!.text.lastIndexOf('\x1b[7m') < lit[y]!.text.indexOf('29;39;51')), lit[7]!.text)
   check('la finestra ha il suo sfondo', grid.text.includes('\x1b[48;2;22;48;42m'), grid.text)
-  check('la seconda finestra si clicca dov\'è', grid.regions.some(r => r.x0 === 11), grid.regions)
-  const card = lines[8]!
+  check('la seconda finestra si clicca dov\'è', grid.regions.some(r => r.x0 === 13), grid.regions)
+  const card = lines[9]!
   check('due schede affiancate sulla stessa riga', plain(card.text).trimEnd() === '    compact           no loops', plain(card.text))
   check('il pulsante pieno si clicca dov\'è, con il suo sfondo', card.regions.some(r => r.x0 === 3) && card.text.includes('\x1b[48;2;255;176;0m'), card.regions)
 }

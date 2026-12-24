@@ -58,7 +58,7 @@ import { tagLines, tagView, tagsInfo } from './view-tags'
 import { menuLines } from './view-menu'
 import { titleLines } from './view-title'
 import type { PaneView } from './view-title'
-import { alertLines, gridLines, hintLine } from './view-grid'
+import { alertLines, gridLines, gridRows, hintLine } from './view-grid'
 import type { Alert, Tile } from './view-grid'
 import { teamHeadInfo, teamLines, teamTile } from './view-team'
 import type { PreviewLayout } from './view-preview'
@@ -1134,6 +1134,8 @@ export const register: Register = (on, options) => {
           isTall,
         ),
       )
+      // Una fila di finestre è un elemento solo, alto due righe: quelle in più.
+      const extra = gridRows(width, tiles.length)
       const opened = gridOpen.flatMap(id => sections.filter(x => x.id === id))
       if (tiles.length > 0) out.push(gap('grid:end'))
       if (opened.length === 0) {
@@ -1144,7 +1146,7 @@ export const register: Register = (on, options) => {
       const lines = Object.fromEntries(opened.map(s => [s.id, content[s.id]()])) as Partial<Record<SectionId, Line[]>>
       const heights = fill(
         opened.map(s => Math.max(1, lines[s.id]?.length ?? 0)),
-        bodyRows - out.length - 2 * opened.length,
+        bodyRows - out.length - extra - 2 * opened.length,
       )
       opened.forEach((s, i) => {
         out.push(
@@ -1153,7 +1155,7 @@ export const register: Register = (on, options) => {
             redraw($)
           }),
         )
-        out.push(...sectionBody(s, lines[s.id] ?? [], heights[i] ?? 0, out.length))
+        out.push(...sectionBody(s, lines[s.id] ?? [], heights[i] ?? 0, out.length + extra))
       })
       spans = nextSpans
       return safeTree(<Box flexDirection="column">{out}</Box>)

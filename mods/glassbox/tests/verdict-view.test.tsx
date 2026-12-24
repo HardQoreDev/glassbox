@@ -126,7 +126,7 @@ describe('la finestra CONTEXT', () => {
     // La status line: l'input dell'ultima richiesta sulla finestra del modello.
     await $.session.measure({ context: { window: 1_000_000, tokens: 272_331, percent: 27 }, rateLimits: [], changed: ['context'] })
     const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
-    expect((await ui.find({ key: 'tile:turns:value' }))?.text?.trim()).toBe('27%')
+    expect((await ui.find({ key: 'tile:turns' }))?.text).toContain('27%')
     await ui.press({ key: 'tile:turns' })
     await ui.redraw()
     await ui.press({ key: 'turns-details' })
@@ -136,7 +136,7 @@ describe('la finestra CONTEXT', () => {
     await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['context'] })
     await $.session.compact({ trigger: 'manual', messages: MSGS })
     await ui.redraw()
-    expect((await ui.find({ key: 'tile:turns:value' }))?.text?.trim()).toBe('none yet')
+    expect((await ui.find({ key: 'tile:turns' }))?.text).toContain('none yet')
     await ui.unmount()
   })
 

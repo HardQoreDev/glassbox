@@ -140,6 +140,9 @@ export function tint(color: string, share: number, ground = C.ground): string {
 export const headBg = (color: string): string => (typeof C.head === 'number' ? tint(color, C.head) : C.head)
 export const openBg = (color: string): string => (typeof C.open === 'number' ? tint(color, C.open) : C.open)
 
+/** Lo sfondo di tutta la finestra sotto il mouse: più acceso di ogni altro, col testo in `C.ink`. */
+export const hoverBg = (color: string): string => tint(color, 0.35)
+
 /** Quanto si distinguono due colori, da 1 a 21 (WCAG). */
 export function contrast(a: string, b: string): number {
   const lum = (h: string) => {
