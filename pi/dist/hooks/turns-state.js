@@ -12,6 +12,10 @@ export const turns = {
     expanded: new Set(),
     // Segue l'ultimo turno: la sezione resta in fondo finché non la scorri su.
     follow: true,
+    // Le richieste una per una, stats e analyze: dietro `details`; senza, il verdetto.
+    showDetails: false,
+    // La richiesta dopo la quale la conversazione è stata compattata.
+    compactedAt: undefined,
     // La tendina delle statistiche in cima alla sezione, e la sua vista.
     showStats: false,
     statsTab: 'health',
@@ -47,6 +51,8 @@ export async function startTurns($) {
     turns.expanded.clear();
     turns.follow = true;
     turns.breakdown = undefined;
+    turns.compactedAt = undefined;
+    turns.showDetails = false;
     turns.calls.clear();
     turns.agents.clear();
     turns.skills.clear();
@@ -163,6 +169,15 @@ export const registerTurns = (on) => {
         }
         return r;
     });
+    // Una compattazione riuscita: il verdetto sull'ultima richiesta non vale più.
+    on('session.compact', async ($, e, next) => {
+        const r = await next(e);
+        if (e.agentId === undefined && e.trigger !== 'precompute' && r.skip === undefined) {
+            turns.compactedAt = turns.ledger.turns.at(-1)?.n;
+            redraw($);
+        }
+        return r;
+    }).catch(($, e, next) => next(e));
     // La fine della sessione, o un /clear, chiude il suo registro; poi parte la spinta al gruppo.
     on('session.end', async ($, e, next) => {
         await endRecord($, e.sessionId, e.reason).catch(() => undefined);

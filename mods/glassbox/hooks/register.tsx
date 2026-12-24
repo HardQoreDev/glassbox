@@ -2,7 +2,8 @@
 // spegnere e riaccendere; GIT, i branch attivi appesi al principale (o il
 // grafo dei commit come in VS Code); FILES, quelli modificati nella sessione
 // (o l'albero come in filetree, o GUARD: quelli che sta cambiando anche
-// un'altra sessione aperta, e allora la parola guard si accende); CONTEXT, i
+// un'altra sessione aperta, e allora la parola guard si accende); CONTEXT, se è
+// ora di compattare, cosa pesa e se Claude gira in tondo, e dietro details i
 // turni come in turn-inspector, con quello che entra nel contesto a un clic e
 // la tendina delle statistiche;
 // SESSIONS, le sessioni aperte sulla macchina con la loro cache calda o da
@@ -18,7 +19,8 @@
 import type { EngineInterface, Register, RenderElement, ToolCallInput } from 'claude-code'
 
 import { analysis, openAnalysis, runAnalysis } from './analysis'
-import { closeContext, doc, openContext, writeDoc } from './context'
+import type { Focus, Part } from './context'
+import { closeContext, doc, openContext, partAt, sentMessages, writeDoc } from './context'
 import { FLASH_MS, readText, refreshDirs, reveal, toggleDir, touch, tree, visibleRows } from './files'
 import type { FileRow, Tone } from './files'
 import { openFile } from './open'
@@ -37,6 +39,8 @@ import { C, PALETTES, PALETTE_IDS, paletteNow, usePalette } from './palette'
 import { startShare, team, teamBadge, teamCommand, teamInfo, teamSummary } from './share'
 import { statsOf, statsText } from './stats'
 import { record, touchedList } from './touched'
+import { approachText, compactText, freshText, verdictOf } from './verdict'
+import type { Turn } from './vendor/turns'
 import { lastDone, registerTurns, seenNow, startTurns, toolDone, turns } from './turns-state'
 import { fit, len, redraw, safeTree } from './ui'
 import type { Els, Line } from './ui'
@@ -62,6 +66,7 @@ import { turnLines, turnsInfo } from './view-turns'
 import { startVox, stopVox, vox, voxActions } from './vox'
 import { synthInfo, synthLines, synthPinned, synthTools } from './view-synth'
 import { voxInfo, voxLines, voxPinned, voxTools } from './view-vox'
+import { verdictLines } from './view-verdict'
 import { voxEditLines } from './view-vox-edit'
 
 const PANE = 'glassbox'
@@ -91,7 +96,7 @@ const ALL_SECTIONS: { id: SectionId; title: string; about: string }[] = [
   { id: 'hooks', title: 'HOOKS', about: "the session's hooks, to switch off" },
   { id: 'graph', title: 'GIT', about: 'branches, commits and tags' },
   { id: 'files', title: 'FILES', about: 'changed files, the tree, the guard' },
-  { id: 'turns', title: 'CONTEXT', about: 'what goes into every request' },
+  { id: 'turns', title: 'CONTEXT', about: 'when to compact, what weighs, every request' },
   { id: 'sessions', title: 'SESSIONS', about: 'open sessions and their cache' },
   { id: 'team', title: 'TEAM', about: 'what is shared with the team (grid)' },
   { id: 'vox', title: 'VOX', about: 'a text to read and to hear' },
@@ -101,6 +106,8 @@ type Section = (typeof ALL_SECTIONS)[number] & { color: string }
 // VOX e SYNTH prendono solo le righe del loro testo, fino alla loro parte; il
 // resto va alle altre sezioni.
 const COMPACT = new Set<SectionId>(['vox', 'synth'])
+// Anche CONTEXT quando mostra il verdetto, che è corto.
+const isCompactSection = (id: SectionId): boolean => COMPACT.has(id) || (id === 'turns' && !turns.showDetails)
 // Le sezioni che l'agente in cui gira Glassbox ha davvero (vedi host.ts).
 let SECTIONS = ALL_SECTIONS
 // Quelle che la persona ha tolto dal pannello con il menù (≡ sections sotto il
@@ -203,7 +210,8 @@ function tileOf(s: { id: SectionId; title: string; color: string }, now: number)
 
 /**
  * Gli avvisi sopra la griglia, solo quando chiedono qualcosa: un file che anche
- * un'altra sessione sta cambiando, una sessione che aspetta una risposta.
+ * un'altra sessione sta cambiando, Claude che ripete lo stesso errore (finché
+ * CONTEXT è chiusa: aperta, lo dice lei), una sessione che aspetta una risposta.
  */
 function alertsNow($: EngineInterface): Alert[] {
   const shown = new Set(shownSections().map(s => s.id))
@@ -224,6 +232,23 @@ function alertsNow($: EngineInterface): Alert[] {
         redraw($)
       },
     })
+  }
+  if (shown.has('turns') && !gridOpen.includes('turns')) {
+    const v = verdictOf(turns.ledger, turns.calls, turns.breakdown, seenNow(), turns.compactedAt)
+    if (v.stuck)
+      out.push({
+        key: 'circles',
+        icon: '!',
+        text: `Going in circles? ${v.stuck.what} failed ${v.stuck.times} times`,
+        color: C.alertInk,
+        ground: C.alertBg,
+        press: () => {
+          openSection('turns')
+          turns.showDetails = false
+          offset.turns = 0
+          redraw($)
+        },
+      })
   }
   const waiting = merged().filter(x => isWaiting(x) && x.id !== sessions.selfId)
   if (waiting.length > 0 && shown.has('sessions'))
@@ -349,8 +374,8 @@ function rowsOf(open: Section[], lines: Partial<Record<SectionId, Line[]>>, room
   const hookRows = lines.hooks ? Math.min(HOOK_ROWS, lines.hooks.length) : 0
   const shared = open.filter(s => s.id !== 'hooks')
   const fair = share(Math.max(0, room - hookRows), shared.length)
-  const compactRows = shared.map((s, i) => (COMPACT.has(s.id) ? Math.min(lines[s.id]?.length ?? 0, fair[i] ?? 0) : undefined))
-  const wide = shared.filter(s => !COMPACT.has(s.id))
+  const compactRows = shared.map((s, i) => (isCompactSection(s.id) ? Math.min(lines[s.id]?.length ?? 0, fair[i] ?? 0) : undefined))
+  const wide = shared.filter(s => !isCompactSection(s.id))
   const spare = share(compactRows.reduce<number>((n, rows, i) => n + (rows === undefined ? 0 : (fair[i] ?? 0) - rows), 0), wide.length)
   const out: Partial<Record<SectionId, number>> = lines.hooks ? { hooks: hookRows } : {}
   shared.forEach((s, i) => (out[s.id] = compactRows[i] ?? (fair[i] ?? 0) + (spare[wide.indexOf(s)] ?? 0)))
@@ -399,6 +424,25 @@ async function refreshGuardView($: EngineInterface): Promise<void> {
     if (isChanged) redraw($)
   } catch (err) {
     $.ui.log(`glassbox: guard not refreshed: ${err}`)
+  }
+}
+
+// Quello che un pulsante ha scritto nel prompt: un altro clic lo può sostituire.
+let filled = ''
+
+/** Scrive `text` nel prompt, che parte quando la persona preme Invio; quello che ha già scritto lei resta. */
+async function fillPrompt($: EngineInterface, text: string): Promise<void> {
+  try {
+    const draft = (await $.prompt.read()).text.trim()
+    if (draft !== '' && draft !== filled) {
+      $.ui.toast('The prompt already has text: send it or clear it, then click again.')
+      return
+    }
+    const r = await $.prompt.fill({ text, mode: 'replace' })
+    if (r.isFilled) filled = text.trim()
+    else $.ui.toast(`The prompt did not take it. Type: ${text}`)
+  } catch {
+    $.ui.toast(`Not written in the prompt. Type: ${text}`)
   }
 }
 
@@ -536,7 +580,7 @@ export const register: Register = (on, options) => {
       spans[0]
     if (!span) return {}
     offset[span.id] = clamp(offset[span.id] + e.by, span.max)
-    if (span.id === 'turns') turns.follow = offset.turns >= span.max
+    if (span.id === 'turns' && turns.showDetails) turns.follow = offset.turns >= span.max
     redraw($)
 
     return {}
@@ -622,7 +666,7 @@ export const register: Register = (on, options) => {
       const measures = statsText(statsOf(turns.ledger, turns.calls, turns.breakdown, seenNow()))
       void runAnalysis($, last?.n ?? 0, last?.model ?? '', measures, isShown => {
         if (!isShown && analysis.state !== 'running')
-          $.ui.toast(analysis.state === 'done' ? 'The context analysis is ready: analyze in CONTEXT opens it.' : `Context analysis: ${analysis.error}`)
+          $.ui.toast(analysis.state === 'done' ? 'The context analysis is ready: details, then analyze, in CONTEXT opens it.' : `Context analysis: ${analysis.error}`)
         redraw($)
       })
     }
@@ -749,22 +793,38 @@ export const register: Register = (on, options) => {
                   }),
                 contestedPaths(),
               ),
-      turns: () =>
-        turnLines(inner, {
+      turns: () => {
+        const show = (t: Turn, part: Part, at?: Focus) =>
+          void openContext($, turns.ledger, t, part, at)
+            .then(() => redraw($))
+            .catch(err => $.ui.toast(`#${t.n} ${part}: not shown: ${err instanceof Error ? err.message : err}`))
+        if (!turns.showDetails) {
+          const v = verdictOf(turns.ledger, turns.calls, turns.breakdown, seenNow(), turns.compactedAt)
+          return verdictLines(inner, v, {
+            compact: () => void fillPrompt($, compactText(v, turns.ledger.turns.at(-1)?.prompt, touchedList().map(t => t.path.split('/').pop() ?? t.path))),
+            fresh: () => void fillPrompt($, freshText(host.clear)),
+            approach: () => void (v.stuck && fillPrompt($, approachText(v.stuck))),
+            rewind: () => void fillPrompt($, host.rewind),
+            open: at => {
+              const t = turns.ledger.turns.find(x => x.n === v.n)
+              const messages = t ? sentMessages(t.n) : undefined
+              if (t && messages) show(t, partAt(messages, at.message), at)
+            },
+          }, view === 'list')
+        }
+        return turnLines(inner, {
           toggle: n => {
             if (turns.expanded.has(n)) turns.expanded.delete(n)
             else turns.expanded.add(n)
             redraw($)
           },
-          show: (t, part, at) =>
-            void openContext($, turns.ledger, t, part, at)
-              .then(() => redraw($))
-              .catch(err => $.ui.toast(`#${t.n} ${part}: not shown: ${err instanceof Error ? err.message : err}`)),
+          show,
           pick: tab => {
             turns.statsTab = tab
             redraw($)
           },
-        }),
+        })
+      },
       sessions: () =>
         sessionLines(
           inner,
@@ -791,7 +851,8 @@ export const register: Register = (on, options) => {
       hooks: hooksInfo,
       graph: () => (graphView === 'tags' ? tagsInfo() : graphInfo()),
       files: () => (filesView === 'tree' ? filesInfo() : filesView === 'guard' ? guardInfo() : touchedInfo()),
-      turns: turnsInfo,
+      // Il verdetto dice già quanto è pieno: i numeri tornano con le richieste.
+      turns: () => (turns.showDetails ? turnsInfo() : []),
       // Il gruppo sta sotto il titolo; quando il titolo non c'è, qui.
       sessions: () => [...sessionsInfo(now), ...(bodyRows >= TITLE_MIN_ROWS ? [] : teamInfo())],
       team: teamHeadInfo,
@@ -799,6 +860,40 @@ export const register: Register = (on, options) => {
       synth: synthInfo,
     }
     const sharedFiles = contestedCount()
+    // Gli strumenti di CONTEXT che servono solo alle richieste una per una.
+    const detailTools: Tool[] = [
+      { key: 'turns-analyze', label: 'analyze', active: analysis.state === 'running', press: analyze },
+      {
+        key: 'turns-stats',
+        label: 'stats',
+        active: turns.showStats,
+        press: () => {
+          turns.showStats = !turns.showStats
+          // Aperta, la tendina sta in cima: la sezione smette di seguire l'ultimo turno.
+          turns.follow = !turns.showStats
+          offset.turns = 0
+          redraw($)
+        },
+      },
+      {
+        key: 'turns-follow',
+        label: '⤓',
+        dim: !turns.follow,
+        press: () => {
+          turns.follow = !turns.follow
+          redraw($)
+        },
+      },
+      {
+        key: 'turns-collapse',
+        label: '⊟',
+        dim: true,
+        press: () => {
+          turns.expanded.clear()
+          redraw($)
+        },
+      },
+    ]
     const tools: Record<SectionId, Tool[]> = {
       hooks:
         fixedHooks().length > 0
@@ -849,34 +944,14 @@ export const register: Register = (on, options) => {
         { key: 'files-refresh', label: '↻', dim: true, press: () => void (filesView === 'guard' ? refreshSessionsView($, true) : refreshAll($)) },
       ],
       turns: [
-        { key: 'turns-analyze', label: 'analyze', active: analysis.state === 'running', press: analyze },
+        ...(turns.showDetails ? detailTools : []),
         {
-          key: 'turns-stats',
-          label: 'stats',
-          active: turns.showStats,
+          key: 'turns-details',
+          label: 'details',
+          active: turns.showDetails,
           press: () => {
-            turns.showStats = !turns.showStats
-            // Aperta, la tendina sta in cima: la sezione smette di seguire l'ultimo turno.
-            turns.follow = !turns.showStats
+            turns.showDetails = !turns.showDetails
             offset.turns = 0
-            redraw($)
-          },
-        },
-        {
-          key: 'turns-follow',
-          label: '⤓',
-          dim: !turns.follow,
-          press: () => {
-            turns.follow = !turns.follow
-            redraw($)
-          },
-        },
-        {
-          key: 'turns-collapse',
-          label: '⊟',
-          dim: true,
-          press: () => {
-            turns.expanded.clear()
             redraw($)
           },
         },
@@ -984,7 +1059,7 @@ export const register: Register = (on, options) => {
     const sectionBody = (s: Section, own: Line[], rows: number, at: number): RenderElement[] => {
       const body: RenderElement[] = []
       const max = Math.max(0, own.length - rows)
-      if (s.id === 'turns' && turns.follow) offset.turns = max
+      if (s.id === 'turns' && turns.showDetails && turns.follow) offset.turns = max
       if (s.id === 'files' && filesView === 'tree' && tree.reveal) {
         const found = fileRows.findIndex(r => r.node.id === tree.reveal)
         if (found !== -1 && (found < offset.files || found >= offset.files + rows)) offset.files = found - Math.floor(rows / 2)

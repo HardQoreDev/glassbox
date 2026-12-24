@@ -41,6 +41,19 @@ export function callLabel(name, input) {
     const tool = name.startsWith('mcp__') ? name.split('__').slice(1).join(' ') : name;
     return arg ? `${tool} ${short(arg)}` : tool;
 }
+/** Il comando di una chiamata Bash, senza il `cd` davanti; '' per gli altri strumenti. */
+const commandOf = (name, input) => name === 'Bash' ? str(input?.command).replace(/^\s*cd\s+\S+\s*(?:&&|;)\s*/, '').trim() : '';
+// Su cosa lavora una chiamata, per dire quando due lavorano sulla stessa cosa,
+// e il suo nome corto: il file, il comando senza il `cd` davanti, l'etichetta.
+function subject(name, input) {
+    const i = input && typeof input === 'object' ? input : {};
+    const path = str(i.file_path) || str(i.notebook_path);
+    if (path)
+        return { on: path, short: short(base(path)) };
+    // Di un comando conta solo il comando: la descrizione e il tempo massimo cambiano a ogni chiamata.
+    const command = commandOf(name, input);
+    return command ? { on: command, short: short(command) } : { on: json(input), short: callLabel(name, input) };
+}
 // Un riassunto del testo, abbastanza per riconoscerlo e per confrontarlo.
 const hash = (s) => {
     let x = 0x811c9dc5;
@@ -108,14 +121,14 @@ export function anatomyOf(messages) {
                         tool: name,
                         chars: body.chars,
                         ...at,
-                        ...(call ? { same: `${name}\u0000${json(call.input)}\u0000${hash(body.text)}` } : {}),
-                        ...(b.is_error === true ? { isError: true } : {}),
+                        ...(call ? { same: `${name}\u0000${commandOf(name, call.input) || json(call.input)}\u0000${hash(body.text)}`, ...subject(call.name, call.input) } : {}),
+                        ...(b.is_error === true ? { isError: true, error: hash(body.text.replace(/\d+/g, '#')) } : {}),
                     });
                     return;
                 }
                 case 'tool_use': {
                     const name = str(b.name);
-                    items.push({ kind: 'calls', label: callLabel(name, b.input), tool: name, chars: name.length + json(b.input).length, ...at });
+                    items.push({ kind: 'calls', label: callLabel(name, b.input), tool: name, chars: name.length + json(b.input).length, ...at, ...subject(name, b.input) });
                     return;
                 }
                 case 'thinking':

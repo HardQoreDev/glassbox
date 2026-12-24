@@ -219,6 +219,8 @@ export const FORK: { reply: ModelForkResult; prompts: string[] } = {
 export const CHAT: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
 export const COMPLETE: { text: string; prompts: string[] } = { text: 'Fatto.', prompts: [] }
 export const STORE: Record<string, unknown> = {}
+// Il prompt come lo vede il mod: quello che c'è scritto, e quello che un pulsante ci ha messo.
+export const DRAFT = { text: '', fills: [] as string[] }
 // bin/share.py: quello che risponde `status`, come esce `join`, i comandi che
 // ha ricevuto, e se quando è partita la spinta di una sessione che finisce il
 // registro aveva già la fine. `info` è $.session.info().
@@ -261,6 +263,12 @@ export function fakeEngine(on: On, opened: string[] = []) {
   on('session.usage', (_, e) => {
     const breakdown = (e as { breakdown?: string }).breakdown && BREAKDOWN.value ? { breakdown: BREAKDOWN.value } : {}
     return { value: { startedAt: 0, context: { window: 200_000, ...breakdown }, rateLimits: [] } } as never
+  })
+  on('prompt.read', () => ({ value: { text: DRAFT.text, cursor: 0 } }) as never)
+  on('prompt.fill', (_, e) => {
+    DRAFT.text = e.text
+    DRAFT.fills.push(e.text)
+    return { isFilled: true } as never
   })
   on('session.id', () => ({ value: 's1' }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))

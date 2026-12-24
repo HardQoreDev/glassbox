@@ -30,6 +30,9 @@ export type Deps = {
   tools: () => { name: string; description: string; mcp: boolean }[]
   complete: (request: { model?: string; system?: string; prompt: string; maxTokens?: number; timeoutMs?: number }) => Promise<unknown>
   fork: (request: { prompt: string }) => Promise<unknown>
+  /** Il testo che la persona sta scrivendo, e come sostituirlo. */
+  draft: () => string
+  fill: (text: string) => void
   toast: (text: string) => void
   log: (text: string) => void
   invalidate: () => void
@@ -206,7 +209,14 @@ export function createEngine(deps: Deps) {
       },
     },
     model: { complete: deps.complete, fork: deps.fork },
-    prompt: { compose: async () => ({ sections: [{ id: 'system', text: deps.system(), scope: 'session' }] }) },
+    prompt: {
+      compose: async () => ({ sections: [{ id: 'system', text: deps.system(), scope: 'session' }] }),
+      read: async () => ({ text: deps.draft(), cursor: 0 }),
+      fill: async ({ text }: { text: string }) => {
+        deps.fill(text)
+        return { isFilled: true }
+      },
+    },
     tool: { list: async () => deps.tools() },
     // In pi non ci sono impostazioni con gli hook da leggere.
     settings: { read: async () => ({}) },
