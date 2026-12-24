@@ -1,16 +1,23 @@
 import { describe, expect, test } from 'claude-code/testing'
 
+import { C, hoverBg } from '../hooks/palette'
 import { GUARD, PANE, SESSIONS, STORE, TEAM, fakeEngine, oneTurn, sessionsOut, settle, start } from './engine'
 
 const TILES = ['turns', 'sessions', 'files', 'graph', 'hooks', 'team', 'vox', 'synth']
 const JOINED = JSON.stringify({ joined: true, team: 'orbit', repo: 'acme/sessions', handle: 'ada', joinedAt: '2000-01-01T00:00:00.000Z', exclude: [] })
-const valueOf = async (ui: { find: (q: object) => Promise<{ text?: string } | undefined> }, id: string) => (await ui.find({ key: `tile:${id}:value` }))?.text?.trim()
+type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[]; text?: string; hover?: { backgroundColor?: string } }
+type Finder = { find: (q: object) => Promise<Node | undefined> }
+// Le due righe di una finestra, dentro il suo pulsante: il nome e il valore.
+const rowsOf = async (ui: Finder, id: string): Promise<Node[]> => (((await ui.find({ key: `tile:${id}` }))?.children?.[0] as Node | undefined)?.children ?? []) as Node[]
+const textOf = (n: unknown): string => (typeof n === 'string' ? n : ((n as Node | undefined)?.children ?? []).map(textOf).join(''))
+const valueOf = async (ui: Finder, id: string) => textOf((await rowsOf(ui, id))[1]).trim()
 // Le finestre aperte sotto la griglia, dall'alto in basso.
 const openWindows = async (ui: { findAll: (q: object) => Promise<{ key?: string }[]> }) =>
   (await ui.findAll({ type: 'Button' })).flatMap(b => (b.key?.startsWith('section:') ? [b.key.slice('section:'.length)] : []))
 // Lo sfondo del valore di una finestra: più acceso quando è aperta.
-const valueBg = async (ui: { find: (q: object) => Promise<{ children?: unknown[] } | undefined> }, id: string) =>
-  ((await ui.find({ key: `tile:${id}:value` }))?.children?.[0] as { props?: { backgroundColor?: unknown } } | undefined)?.props?.backgroundColor
+// Le righe del pannello: una fila di finestre è un elemento solo, alto due.
+const rowCount = (tree: unknown): number => ((tree as Node).children ?? []).reduce<number>((n, c) => n + (((c as Node).props?.height as number | undefined) ?? 1), 0)
+const valueBg = async (ui: Finder, id: string) => (await rowsOf(ui, id))[1]?.props?.backgroundColor
 
 describe('la griglia', () => {
   test('una finestra per sezione, una cosa sola per finestra; un clic la apre sotto le altre aperte, un altro la chiude', { timeoutMs: 20_000 }, async ($, on) => {
@@ -26,6 +33,10 @@ describe('la griglia', () => {
     expect(await ui.find({ key: 'section:files' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /Click a window to open it below/ })).toBeDefined()
     // Le cose che dicono: il contesto in percentuale, quanto resta alla cache di questa sessione.
+    // Un pulsante solo per finestra, che il mouse accende tutto: le due righe prendono lo stesso fondo.
+    expect((await ui.findAll({ type: 'Button' })).filter((b: { key?: string }) => b.key?.startsWith('tile:')).length).toBe(TILES.length)
+    const hot = (await rowsOf(ui, 'turns')).map(r => r.hover?.backgroundColor)
+    expect(hot).toEqual([hoverBg(C.turns), hoverBg(C.turns)])
     expect(await valueOf(ui, 'turns')).toMatch(/^\d+%$/)
     expect(await valueOf(ui, 'sessions')).toMatch(/^\d+m left$/)
     expect(await valueOf(ui, 'files')).toBe('no changes')
@@ -40,7 +51,7 @@ describe('la griglia', () => {
     expect(await ui.find({ key: 'session:busy1' })).toBeDefined()
 
     // Un'altra finestra si apre sotto, e SESSIONS resta; le due accese, le altre no.
-    await ui.press({ key: 'tile:files:value' })
+    await ui.press({ key: 'tile:files' })
     await ui.redraw()
     expect(await openWindows(ui)).toEqual(['sessions', 'files'])
     expect(await ui.find({ key: 'session:busy1' })).toBeDefined()
@@ -53,7 +64,7 @@ describe('la griglia', () => {
     await ui.press({ key: 'tile:sessions' })
     await ui.redraw()
     expect(await openWindows(ui)).toEqual(['files'])
-    await ui.press({ key: 'tile:sessions:value' })
+    await ui.press({ key: 'tile:sessions' })
     await ui.redraw()
     expect(await openWindows(ui)).toEqual(['files', 'sessions'])
 
@@ -179,7 +190,7 @@ describe('la griglia', () => {
     await ui.press({ key: 'tile:hooks' })
     await ui.redraw()
     expect(await ui.find({ key: 'section:hooks' })).toBeDefined()
-    await ui.press({ key: 'tile:hooks:value' })
+    await ui.press({ key: 'tile:hooks' })
     await ui.redraw()
     expect(await ui.find({ key: 'section:hooks' })).toBeUndefined()
     await ui.unmount()
@@ -221,7 +232,7 @@ describe('la griglia', () => {
     // finestre aperte, due righe di testata ciascuna.
     const bodyRows = 15
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, scroll: { offset: 0, bodyRows } } })
-    const drawnRows = async () => ((await ui.drawn()) as { children?: unknown[] }).children?.length
+    const drawnRows = async () => rowCount(await ui.drawn())
     await ui.press({ key: 'tile:sessions' })
     await ui.press({ key: 'tile:files' })
     await ui.redraw()
@@ -258,7 +269,7 @@ describe('la griglia', () => {
     for (const id of TILES) if (!(await openWindows(tall)).includes(id)) await tall.press({ key: `tile:${id}` })
     await tall.redraw()
     expect(await openWindows(tall)).toHaveLength(TILES.length)
-    expect(((await tall.drawn()) as { children?: unknown[] }).children?.length).toBeLessThanOrEqual(PANE.props.scroll.bodyRows)
+    expect(rowCount(await tall.drawn())).toBeLessThanOrEqual(PANE.props.scroll.bodyRows)
     await tall.unmount()
   })
 

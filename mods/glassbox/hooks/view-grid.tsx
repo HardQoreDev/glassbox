@@ -9,7 +9,7 @@
 // in un terminale di un altro tema, e il testo del terminale non ci si leggerebbe.
 import type { RenderElement } from 'claude-code'
 
-import { C, headBg, openBg } from './palette'
+import { C, headBg, hoverBg, openBg } from './palette'
 import { fit, len } from './ui'
 import type { Els } from './ui'
 
@@ -50,51 +50,82 @@ const headOf = (t: Tile, w: number): Seg[] => {
   const name = fit(t.title, Math.max(1, w - 2 - mark))
   const gap = Math.max(1, w - 1 - len(name) - mark)
   return [
-    { text: ` ${name}`, color: t.alert ? C.alertInk : t.color, bold: true },
+    { text: name, color: t.alert ? C.alertInk : t.color, bold: true },
     { text: ' '.repeat(gap) },
     ...(t.mark ? [{ ...t.mark, bold: true }, { text: ' ' }] : []),
   ]
 }
 
-const valueOf = (t: Tile, w: number): Seg[] => pad([{ text: ` ${fit(t.value, Math.max(1, w - 2))}`, color: t.valueColor ?? C.ink, bold: true }], w)
+const valueOf = (t: Tile, w: number): Seg[] => pad([{ text: fit(t.value, Math.max(1, w - 2)), color: t.valueColor ?? C.ink, bold: true }], w - 1)
+
+// Una finestra: un pulsante solo, alto due righe, così il mouse la accende
+// tutta, dal nome o dal valore. Dentro un pulsante con dei Box il terminale non
+// inverte il testo: tiene libera la prima colonna, dove col mouse sopra disegna
+// una barretta. Quella colonna prende il colore dalle due righe dietro.
+const tileBox = (el: Els, t: Tile, w: number, isOpen: boolean, press: () => void): RenderElement => {
+  const hot = hoverBg(t.color)
+  const rows = [
+    { segs: headOf(t, w), bg: t.alert ? C.alertBg : headBg(t.color) },
+    { segs: valueOf(t, w), bg: isOpen ? openBg(t.color) : C.tile },
+  ]
+  return (
+    <el.Box key={`window:${t.id}`} width={w} height={2} flexDirection="column" overflow="hidden" hover={{ backgroundColor: hot }}>
+      <el.Box position="absolute" top={0} left={0} width={w} height={2} flexDirection="column">
+        {rows.map(r => (
+          <el.Box width={w} height={1} backgroundColor={r.bg} hover={{ backgroundColor: hot }}>
+            <el.Text> </el.Text>
+          </el.Box>
+        ))}
+      </el.Box>
+      <el.Button key={`tile:${t.id}`} plain label={`${t.title}: ${t.value}`} onPress={press}>
+        <el.Box flexDirection="column" width={w - 1}>
+          {rows.map(r => (
+            <el.Box width={w - 1} height={1} flexDirection="row" overflow="hidden" backgroundColor={r.bg} hover={{ backgroundColor: hot }}>
+              {r.segs.map(s => (
+                <el.Text color={s.color} dimColor={s.dim} bold={s.bold} hover={{ color: C.ink }}>
+                  {s.text}
+                </el.Text>
+              ))}
+            </el.Box>
+          ))}
+        </el.Box>
+      </el.Button>
+    </el.Box>
+  )
+}
+
+/** Quante file di finestre ha la griglia, ognuna alta due righe. */
+export const gridRows = (width: number, count: number): number => Math.ceil(count / gridShape(width).cols)
 
 /**
- * Le righe della griglia: per ogni fila di finestre una riga col nome, su una
- * tinta del colore della sezione, e una col valore; quelle aperte hanno il
- * valore su una tinta più accesa. `gap` lascia una riga vuota fra una fila e l'altra.
+ * La griglia, una fila di finestre dopo l'altra: il nome su una tinta del
+ * colore della sezione, e sotto il valore; quelle aperte hanno il valore su una
+ * tinta più accesa. `gap` lascia una riga vuota fra una fila e l'altra.
  */
 export function gridLines(el: Els, width: number, tiles: Tile[], open: readonly string[], press: (id: string) => void, gap: boolean): RenderElement[] {
   const { cols, w } = gridShape(width)
   const out: RenderElement[] = []
   for (let i = 0; i < tiles.length; i += cols) {
-    const row = tiles.slice(i, i + cols)
     if (i > 0 && gap)
       out.push(
         <el.Box key={`grid:gap:${i}`} height={1}>
           <el.Text> </el.Text>
         </el.Box>,
       )
-    for (const part of ['head', 'value'] as const)
-      out.push(
-        <el.Box key={`grid:${i}:${part}`} flexDirection="row" height={1} overflow="hidden">
-          {row.flatMap((t, j) => {
-            const bg = part === 'head' ? (t.alert ? C.alertBg : headBg(t.color)) : open.includes(t.id) ? openBg(t.color) : C.tile
-            const segs = part === 'head' ? headOf(t, w) : valueOf(t, w)
-            return [
-              ...(j > 0 ? [<el.Text> </el.Text>] : []),
-              <el.Box width={w} height={1} overflow="hidden" backgroundColor={bg}>
-                <el.Button key={part === 'head' ? `tile:${t.id}` : `tile:${t.id}:value`} plain label={`${t.title}: ${t.value}`} onPress={() => press(t.id)}>
-                  {segs.map(s => (
-                    <el.Text color={s.color} dimColor={s.dim} bold={s.bold} backgroundColor={bg}>
-                      {s.text}
-                    </el.Text>
-                  ))}
-                </el.Button>
-              </el.Box>,
-            ]
-          })}
-        </el.Box>,
-      )
+    out.push(
+      <el.Box key={`grid:${i}`} flexDirection="row" height={2} overflow="hidden">
+        {tiles.slice(i, i + cols).flatMap((t, j) => [
+          ...(j > 0
+            ? [
+                <el.Box width={1} height={2}>
+                  <el.Text> </el.Text>
+                </el.Box>,
+              ]
+            : []),
+          tileBox(el, t, w, open.includes(t.id), () => press(t.id)),
+        ])}
+      </el.Box>,
+    )
   }
   return out
 }

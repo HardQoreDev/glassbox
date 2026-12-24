@@ -31,7 +31,7 @@ import { sessionLines, sessionsInfo, sessionsPinned } from './view-sessions';
 import { tagLines, tagView, tagsInfo } from './view-tags';
 import { menuLines } from './view-menu';
 import { titleLines } from './view-title';
-import { alertLines, gridLines, hintLine } from './view-grid';
+import { alertLines, gridLines, gridRows, hintLine } from './view-grid';
 import { teamHeadInfo, teamLines, teamTile } from './view-team';
 import { turnLines, turnsInfo } from './view-turns';
 import { startVox, stopVox, vox, voxActions } from './vox';
@@ -997,6 +997,8 @@ export const register = (on, options) => {
                     gridOpen.push(id);
                 redraw($);
             }, isTall));
+            // Una fila di finestre è un elemento solo, alto due righe: quelle in più.
+            const extra = gridRows(width, tiles.length);
             const opened = gridOpen.flatMap(id => sections.filter(x => x.id === id));
             if (tiles.length > 0)
                 out.push(gap('grid:end'));
@@ -1007,13 +1009,13 @@ export const register = (on, options) => {
                 return safeTree(h(Box, { flexDirection: "column" }, out));
             }
             const lines = Object.fromEntries(opened.map(s => [s.id, content[s.id]()]));
-            const heights = fill(opened.map(s => Math.max(1, lines[s.id]?.length ?? 0)), bodyRows - out.length - 2 * opened.length);
+            const heights = fill(opened.map(s => Math.max(1, lines[s.id]?.length ?? 0)), bodyRows - out.length - extra - 2 * opened.length);
             opened.forEach((s, i) => {
                 out.push(...header(s.id, s.title, s.color, true, () => {
                     gridOpen = gridOpen.filter(x => x !== s.id);
                     redraw($);
                 }));
-                out.push(...sectionBody(s, lines[s.id] ?? [], heights[i] ?? 0, out.length));
+                out.push(...sectionBody(s, lines[s.id] ?? [], heights[i] ?? 0, out.length + extra));
             });
             spans = nextSpans;
             return safeTree(h(Box, { flexDirection: "column" }, out));

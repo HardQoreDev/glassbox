@@ -45,7 +45,7 @@ function paint(text: string, s: Style, mode: ColorMode, isFocused: boolean): str
   if (s.dim) open += '\x1b[2m'
   if (s.italic) open += '\x1b[3m'
   if (s.underline) open += '\x1b[4m'
-  if (s.inverse !== isFocused) open += '\x1b[7m'
+  if ((s.inverse ?? false) !== isFocused) open += '\x1b[7m'
   return open === '' ? text : `${open}${text}\x1b[0m`
 }
 
@@ -129,7 +129,7 @@ function inline(node: Child, style: Style, button: ButtonRef | undefined, out: S
   for (const c of node.children) inline(c, s, button, out)
 }
 
-function row(node: Child, width: number, mode: ColorMode, focusedKey: string): Line {
+function row(node: Child, width: number, mode: ColorMode, focusedKey: string, isLit = false): Line {
   const segs: Seg[] = []
   inline(node, {}, undefined, segs)
   const at = segs.findIndex(s => s.input)
@@ -159,7 +159,7 @@ function row(node: Child, width: number, mode: ColorMode, focusedKey: string): L
       if (last && last.button === seg.button && last.x1 === x) last.x1 = x + w
       else regions.push({ x0: x, x1: x + w, button: seg.button })
     }
-    text += paint(seg.text, seg.style, mode, seg.button !== undefined && seg.button.key === focusedKey)
+    text += paint(seg.text, seg.style, mode, isLit || (seg.button !== undefined && seg.button.key === focusedKey))
     x += w
   }
   return { text, regions, w: x }
@@ -185,7 +185,23 @@ function code(p: Record<string, any>, width: number, mode: ColorMode): Line[] {
   return out
 }
 
+// Un pulsante con dentro una colonna: preme da ogni sua riga. Come nel terminale
+// di Claude Code tiene libera la prima colonna, qui del colore della riga.
+const isCard = (c: Child): boolean => typeof c !== 'string' && c.type === 'Button' && c.children.some(isBlock)
+
+function card(node: El, width: number, mode: ColorMode, focusedKey: string): Line[] {
+  const p = node.props
+  const button: ButtonRef = { key: String(p.key ?? `button:${anonymous++}`), press: typeof p.onPress === 'function' ? p.onPress : () => undefined }
+  const rows = node.children.flatMap(c => (typeof c !== 'string' && c.type === 'Box' && c.props.flexDirection === 'column' ? c.children : [c]))
+  return rows.map(r => {
+    const bg = typeof r !== 'string' ? r.props.backgroundColor : undefined
+    const line = row({ type: 'Box', props: { width, backgroundColor: bg }, children: [' ', r] } as El, width, mode, '', button.key === focusedKey)
+    return { ...line, regions: [{ x0: 0, x1: line.w, button }] }
+  })
+}
+
 const isBlock = (c: Child): boolean =>
+  isCard(c) ||
   typeof c !== 'string' && (c.type === 'Code' || (c.type === 'Box' && (c.props.flexDirection === 'column' || (typeof c.props.height === 'number' && c.props.height > 1))))
 
 // Un nodo come blocco di righe: una colonna mette i figli in fila, una riga
@@ -194,8 +210,11 @@ function block(node: Child, width: number, mode: ColorMode, focusedKey: string):
   if (typeof node === 'string') return [row(node, width, mode, focusedKey)]
   if (node.type === 'Fragment') return node.children.flatMap(c => block(c, width, mode, focusedKey))
   if (node.type === 'Code') return code(node.props, width, mode)
+  if (isCard(node)) return card(node, width, mode, focusedKey)
   if (node.type !== 'Box') return [row(node, width, mode, focusedKey)]
   const p = node.props
+  // Fuori dal flusso: uno sfondo dietro, che pi non sa sovrapporre.
+  if (p.position === 'absolute') return []
   const w = typeof p.width === 'number' ? Math.min(width, p.width) : width
   let lines: Line[]
   if (p.flexDirection === 'column') lines = node.children.flatMap(c => block(c, w, mode, focusedKey))

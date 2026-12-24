@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { C, PALETTES, PALETTE_IDS, contrast, headBg, openBg, usePalette } from '../hooks/palette'
+import { C, PALETTES, PALETTE_IDS, contrast, headBg, hoverBg, openBg, usePalette } from '../hooks/palette'
 import { buttonColors, toneColors } from '../hooks/view-cards'
 import { PANE, STORE, fakeEngine, settle, start } from './engine'
 
@@ -30,6 +30,7 @@ describe('le palette', () => {
       for (const s of SECTIONS) {
         const color = C[s]
         need(`${id} ${s} name`, color, headBg(color))
+        need(`${id} ${s} hover`, C.ink, hoverBg(color))
         need(`${id} ${s} mark`, C.warn, headBg(color))
         for (const [name, fg] of Object.entries({ ink: C.ink, dim: C.dim, ok: C.ok, warn: C.warn, bad: C.bad, section: color })) {
           need(`${id} ${s} ${name} value`, fg, C.tile)
@@ -77,8 +78,9 @@ describe('le palette', () => {
     // Il nome di FILES nella sua finestra ha il colore della palette.
     const nameColor = async (id: string) => {
       const found = await ui.find({ key: `tile:${id}` })
-      const first = found?.children.find(c => typeof c === 'object' && c !== null) as { props?: { color?: string } } | undefined
-      return first?.props?.color
+      // Il pulsante, la colonna, la riga del nome, il suo primo testo.
+      type Node = { props?: { color?: string }; children?: Node[] }
+      return (found?.children[0] as unknown as Node | undefined)?.children?.[0]?.children?.[0]?.props?.color
     }
     expect(await nameColor('files')).toBe(PALETTES.night.colors.files)
 
