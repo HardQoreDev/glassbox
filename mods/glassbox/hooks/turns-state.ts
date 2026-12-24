@@ -94,6 +94,17 @@ export async function startTurns($: EngineInterface): Promise<void> {
     turns.ledger.window = usage.context.window
     turns.measured = usage.context
   }
+  // Dove Claude Code compatta da solo, per la barra: si sa già prima della prima
+  // risposta. La stima è locale, e la sessione non l'aspetta.
+  const ledger = turns.ledger
+  void $.session
+    .usage({ breakdown: 'summary', columns: COLUMNS })
+    .then(u => {
+      if (turns.ledger !== ledger || turns.breakdown || !u.context.breakdown) return
+      turns.breakdown = u.context.breakdown
+      redraw($)
+    })
+    .catch(() => undefined)
   // il primo turno di una sessione nuova misura quello che ogni richiesta porta con sé
   turns.ledger.isFresh = (await $.session.messages().catch(() => [1])).length === 0
 }

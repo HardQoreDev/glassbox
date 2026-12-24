@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { DRAFT, MESSAGES, PANE, REPLIES, STORE, fakeEngine, settle, start } from './engine'
+import { BREAKDOWN, DRAFT, MESSAGES, PANE, REPLIES, STORE, fakeEngine, settle, start } from './engine'
 
 const MSGS = [{ role: 'user', text: 'riassunto', toolUses: [] }] as never
 const PROPS = { ...PANE.props, bodyColumns: 64, scroll: { offset: 0, bodyRows: 40 } }
@@ -51,7 +51,7 @@ describe('la finestra CONTEXT', () => {
     const body = rows.slice(from, from + 12)
     expect([...new Set(body.map(r => Array.from(r).length).filter(n => n > 10))]).toEqual([64])
     expect(body.join('\n')).toMatch(/56k of \d+k is old or repeated output\./)
-    expect(body.join('\n')).toMatch(/WHAT WEIGHS +ON TRACK/)
+    expect(body.join('\n')).toMatch(/WHAT TAKES SPACE +ON TRACK/)
     expect(body.join('\n')).toMatch(/56k {2}npm test, 4 old runs/)
     // Le richieste una per una non si vedono finché non si chiede.
     expect(await ui.find({ key: 'turn:1' })).toBeUndefined()
@@ -140,6 +140,44 @@ describe('la finestra CONTEXT', () => {
     await ui.unmount()
   })
 
+  test('la barra in cima, con il segno dove Claude Code compatta da solo', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    const was = BREAKDOWN.value
+    const limitAt = (n?: number) => (BREAKDOWN.value = { categories: [], agents: [], memoryFiles: [], mcpTools: [], rawMaxTokens: 200_000, ...(n ? { autoCompactThreshold: n } : {}) } as never)
+    limitAt(150_000)
+    fakeEngine(on)
+    await start($)
+    await run($, [{ command: 'ls', text: 'x'.repeat(80_000) }])
+    const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
+    await ui.press({ key: 'tile:turns' })
+    await ui.redraw()
+    const rows = await rowsOf(ui)
+    const at = rows.findIndex(r => /^\s*█+░+┃░+\s*$/.test(r))
+    expect(at).toBeGreaterThan(0)
+    // Il segno sotto sta nella stessa colonna, a tre quarti; la scritta va dove ci sta.
+    expect(rows[at + 1]!.indexOf('▲')).toBe(rows[at]!.indexOf('┃'))
+    expect(rows[at + 1]).toMatch(/auto-compact at 150k · 11\dk left/)
+    expect(rows[at + 2]).toContain('■ system')
+    expect(at).toBeLessThan(rows.findIndex(r => r.includes('Keep going')))
+    // Anche nei dettagli.
+    await ui.press({ key: 'turns-details' })
+    await ui.redraw()
+    expect((await rowsOf(ui)).join('\n')).toContain('auto-compact at 150k')
+    await ui.press({ key: 'turns-details' })
+    // Senza compattazione automatica resta la barra, senza segno.
+    limitAt()
+    await start($)
+    await settle()
+    await ui.redraw()
+    await ui.press({ key: 'tile:turns' })
+    await ui.redraw()
+    const off = (await rowsOf(ui)).join('\n')
+    expect(off).toContain('░░░░')
+    expect(off).not.toContain('auto-compact')
+    BREAKDOWN.value = was
+    await ui.unmount()
+  })
+
   test('nella lista, dove le righe sono poche, i pulsanti si vedono', { timeoutMs: 40_000 }, async ($, on) => {
     STORE.view = 'list'
     fakeEngine(on)
@@ -165,7 +203,7 @@ describe('la finestra CONTEXT', () => {
     expect(await ui.find({ key: 'alert:circles' })).toBeUndefined()
     const text = (await rowsOf(ui)).join('\n')
     expect(text).toContain('Claude may be going in circles')
-    expect(text.indexOf('ON TRACK?')).toBeLessThan(text.indexOf('WHAT WEIGHS'))
+    expect(text.indexOf('ON TRACK?')).toBeLessThan(text.indexOf('WHAT TAKES SPACE'))
     await ui.press({ key: 'verdict-approach' })
     await settle()
     expect(DRAFT.text).toStartWith('Stop: npm test has failed 3 times in a row')
