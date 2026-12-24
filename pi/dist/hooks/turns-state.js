@@ -19,6 +19,8 @@ export const turns = {
     // La tendina delle statistiche in cima alla sezione, e la sua vista.
     showStats: false,
     statsTab: 'health',
+    // Quanto è pieno il contesto come lo misura il motore, e lo dice la status line.
+    measured: undefined,
     // Il contesto per categoria come lo divide /context, dopo l'ultimo turno.
     breakdown: undefined,
     // Le chiamate agli strumenti della sessione, riuscite e fallite.
@@ -38,6 +40,20 @@ const safeJson = (v) => {
 };
 /** L'ultima richiesta con la risposta arrivata. */
 export const lastDone = () => [...turns.ledger.turns].reverse().find(t => t.input !== undefined);
+/**
+ * Quanto contesto è in uso, con gli stessi numeri della status line: l'input
+ * dell'ultima richiesta sulla finestra del modello, senza la risposta. Senza la
+ * misura del motore, dal registro; dopo una compattazione, niente fino alla
+ * richiesta dopo. `limit` è dove il motore compatta da solo, se è prima.
+ */
+export function contextUse() {
+    const window = turns.measured?.window ?? turns.ledger.window;
+    const last = lastDone();
+    const isCompacted = turns.compactedAt !== undefined && last !== undefined && last.n <= turns.compactedAt;
+    const tokens = turns.measured?.tokens ?? (isCompacted ? undefined : last?.input);
+    const percent = tokens === undefined ? undefined : (turns.measured?.percent ?? (window ? Math.round((tokens / window) * 100) : undefined));
+    return { tokens, window, percent, limit: turns.breakdown?.autoCompactThreshold ?? window };
+}
 /** Quello che la tendina sa oltre al registro: i messaggi dell'ultima richiesta vista partire, i subagent, gli skill. */
 export function seenNow() {
     const last = lastDone();
@@ -52,14 +68,17 @@ export async function startTurns($) {
     turns.follow = true;
     turns.breakdown = undefined;
     turns.compactedAt = undefined;
+    turns.measured = undefined;
     turns.showDetails = false;
     turns.calls.clear();
     turns.agents.clear();
     turns.skills.clear();
     resetContext();
     const usage = await $.session.usage().catch(() => undefined);
-    if (usage)
+    if (usage) {
         turns.ledger.window = usage.context.window;
+        turns.measured = usage.context;
+    }
     // il primo turno di una sessione nuova misura quello che ogni richiesta porta con sé
     turns.ledger.isFresh = (await $.session.messages().catch(() => [1])).length === 0;
 }
@@ -161,6 +180,8 @@ export const registerTurns = (on) => {
             const system = systemTokens(usage?.context.breakdown?.categories ?? []);
             if (system !== undefined)
                 turns.ledger.system = system;
+            if (usage)
+                turns.measured = usage.context;
             if (usage?.context.breakdown)
                 turns.breakdown = usage.context.breakdown;
             redraw($);
@@ -186,10 +207,11 @@ export const registerTurns = (on) => {
     });
     on('session.measure', async ($, e, next) => {
         const r = await next(e);
-        if (e.context.window !== turns.ledger.window) {
-            turns.ledger.window = e.context.window;
+        const was = turns.measured;
+        turns.measured = e.context;
+        turns.ledger.window = e.context.window;
+        if (was?.window !== e.context.window || was.tokens !== e.context.tokens)
             redraw($);
-        }
         return r;
     });
 };

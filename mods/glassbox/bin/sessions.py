@@ -102,7 +102,7 @@ def tail_state(path):
                     continue
                 ctx = sum(int(u.get(k) or 0) for k in (
                     "input_tokens", "cache_read_input_tokens",
-                    "cache_creation_input_tokens", "output_tokens"))
+                    "cache_creation_input_tokens"))
                 return {"lastMs": last, "ctx": ctx}
         if start == 0:
             break

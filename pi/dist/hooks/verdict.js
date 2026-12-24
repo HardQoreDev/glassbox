@@ -1,6 +1,5 @@
 import { FULL_SHARE, LONG_LOOP, PRELOAD_SHARE, PRELOAD_TOKENS, UNUSED_MIN_REQUESTS, reclaimable, weightsOf } from './stats';
 import { oneLine } from './ui';
-import { contextAfter } from './vendor/turns';
 // È ora di compattare quando almeno metà della conversazione, e tanti token così,
 // si può togliere. Più severo dei consigli di stats: provate su sessioni vere,
 // le loro soglie accendevano l'avviso in gran parte delle richieste.
@@ -103,16 +102,17 @@ const nothing = (text) => ({ state: 'none', title: 'Nothing to say yet', text, w
 export function verdictOf(l, calls, breakdown, seen = {}, compactedAt) {
     const done = l.turns.filter(t => t.input !== undefined);
     const last = done.at(-1);
-    const used = last ? contextAfter(last) : undefined;
+    // Come la status line: quello che si è mandato, senza la risposta, sulla finestra del modello.
+    const used = last?.input;
     if (!last || used === undefined)
         return nothing('The verdict comes after the first answer.');
     if (compactedAt !== undefined && last.n <= compactedAt)
         return nothing('Just compacted: the verdict comes with the next request.');
-    const window = breakdown?.rawMaxTokens ?? l.window;
+    const window = l.window ?? breakdown?.rawMaxTokens;
     const limit = breakdown?.autoCompactThreshold ?? window;
     const isFull = limit !== undefined && used > limit * FULL_SHARE;
     const inUse = `${roundTokens(used)}${window ? ` of ${roundTokens(window)}` : ''} in use`;
-    const full = { state: 'full', title: 'The context is getting full', text: `${inUse}: compact at a stopping point.` };
+    const full = { state: 'full', title: 'The context is getting full', text: `${inUse}: compact at a stopping point${limit !== undefined && limit !== window ? `, or it compacts by itself at ${roundTokens(limit)}` : ''}.` };
     if (seen.sent?.n !== last.n || seen.sent.messages.length === 0)
         return isFull ? { ...full, n: last.n, weighs: [], signs: [] } : nothing('Its messages were not seen going out: the verdict comes with the next request.');
     const preloaded = l.baseline ?? l.system;

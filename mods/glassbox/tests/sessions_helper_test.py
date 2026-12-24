@@ -69,7 +69,7 @@ def main():
 
     def reply(minutes_ago, ctx, sidechain=False):
         return {"type": "assistant", "isSidechain": sidechain, "timestamp": iso(minutes_ago),
-                "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": ctx - 20,
+                "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": ctx - 15,
                                       "cache_creation_input_tokens": 5, "output_tokens": 5}}}
 
     # Un herdr finto: `agent list` con la sessione warm in un pane, il titolo
