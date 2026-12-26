@@ -92,7 +92,7 @@ const hash = (s: string): string => {
 }
 
 // Il testo di un risultato e quanto pesa, le immagini a peso fisso.
-function resultBody(b: ApiBlock): { text: string; chars: number } {
+export function resultBody(b: ApiBlock): { text: string; chars: number } {
   if (typeof b.content === 'string') return { text: b.content, chars: b.content.length }
   if (!Array.isArray(b.content)) return { text: '', chars: 0 }
   let text = ''

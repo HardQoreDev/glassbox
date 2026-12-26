@@ -62,7 +62,7 @@ const hash = (s) => {
     return `${s.length}:${(x >>> 0).toString(36)}`;
 };
 // Il testo di un risultato e quanto pesa, le immagini a peso fisso.
-function resultBody(b) {
+export function resultBody(b) {
     if (typeof b.content === 'string')
         return { text: b.content, chars: b.content.length };
     if (!Array.isArray(b.content))

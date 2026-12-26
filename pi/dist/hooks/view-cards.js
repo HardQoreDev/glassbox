@@ -21,9 +21,11 @@ const cells = (el, row, w, bg) => {
     const used = row.reduce((n, c) => n + len(c.text), 0);
     const text = (c) => (h(el.Text, { color: c.color ?? C.ink, bold: c.bold, backgroundColor: c.bg ?? bg }, c.text));
     return (h(el.Box, { width: w, height: 1, flexDirection: "row", overflow: "hidden", backgroundColor: bg },
-        row.map(c => c.press ? (h(el.Button, { key: c.key, plain: true, label: c.label ?? c.text.trim(), onPress: c.press }, text(c))) : (text(c))),
+        row.map(c => c.press ? (h(el.Button, { key: c.key, plain: true, label: c.label ?? c.text.trim(), onPress: c.press }, c.parts ? c.parts.map(text) : text(c))) : (text(c))),
         used < w ? h(el.Text, { backgroundColor: bg }, ' '.repeat(w - used)) : null));
 };
+/** Una riga sola, su `bg`. */
+export const rowLine = (w, row, bg) => el => cells(el, row, w, bg);
 export const blank = el => h(el.Text, null, " ");
 /** L'avviso: il segno e il titolo, il testo a capo, i pulsanti (nessuno quando non c'è niente da fare); `isTight` toglie la riga vuota sopra di loro. */
 export function banner(w, tone, mark, title, text, actions, isTight = false) {

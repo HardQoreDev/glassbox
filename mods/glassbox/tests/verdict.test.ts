@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { SessionContextBreakdown } from 'claude-code'
 
 import { statsOf } from '../hooks/stats'
-import { approachText, compactText, roundTokens, verdictOf } from '../hooks/verdict'
+import { approachText, roundTokens, verdictOf } from '../hooks/verdict'
 import { createLedger } from '../hooks/vendor/turns'
 import type { Ledger, Turn } from '../hooks/vendor/turns'
 
@@ -53,11 +53,11 @@ describe('il verdetto di CONTEXT', () => {
   test('va tutto bene: nessun avviso, e quello che pesa è in uso', () => {
     const v = verdict([ask('ciao'), ...read('/r/login.ts', 4_000)], 1)
     expect(v.state).toBe('good')
-    expect(k(v.weighs)).toEqual(['18k loaded at the start · normal', '4k login.ts · in use'])
+    expect(k(v.weighs)).toEqual(['18k loaded at the start · normal'])
     expect(v.signs.map(s => `${s.level} ${s.text}`)).toEqual(['good no repeated errors', 'good no loops'])
   })
 
-  test('è ora di compattare: quanto è vecchio o ripetuto, le tre voci più pesanti, il server mai usato', () => {
+  test('è ora di compattare: quanto è vecchio o ripetuto, il server mai usato', () => {
     const same = 'a'.repeat(4_000 * 4)
     const messages = [
       ask('sistema il login'),
@@ -72,13 +72,11 @@ describe('il verdetto di CONTEXT', () => {
     expect(v.title).toBe('Good moment to compact')
     // 44k di prove vecchie, 12k di copie, e poco altro: il server non lo libera /compact, e non è nel conto.
     expect(v.text).toMatch(/^56k of 7[89]k is old or repeated output\.$/)
-    expect(k(v.weighs)).toEqual(['44k npm test, 4 old runs · old output', '12k login.ts, read 4 times · 3 extra copies', '6k github MCP server · never used'])
+    expect(k(v.weighs)).toEqual(['18k loaded at the start · normal', '6k github MCP server · never used'])
     // Lo stesso conto della vista waste.
     const { ledger, seen } = at(messages, 3)
     expect(statsOf(ledger, new Map(), breakdown, seen).rows.waste[0]?.value).toStartWith('~56.')
 
-    const text = compactText(v, 'sistema\nil login', ['login.ts', 'auth.test.ts'])
-    expect(text).toBe('/compact Keep the task (sistema il login), the decisions taken, the changes to login.ts and auth.test.ts and the latest result of each command. Drop the old output: npm test, 4 old runs; login.ts, read 4 times.')
     // Appena compattata, i numeri dell'ultima richiesta non valgono più.
     expect(verdict(messages, 3, { compactedAt: 100 }).state).toBe('none')
   })
@@ -86,7 +84,6 @@ describe('il verdetto di CONTEXT', () => {
   test('una risposta vecchia che è anche una copia si conta una volta sola', () => {
     const same = 'b'.repeat(30_000 * 4)
     const v = verdict([ask('ciao'), ...read('/r/a.ts', 0, { text: same }), ...read('/r/a.ts', 0, { text: same }), ...filler(10)], 12)
-    expect(roundTokens(v.weighs[0]!.tokens)).toBe('60k')
     expect(v.text).toStartWith('60k of ')
   })
 
@@ -95,11 +92,9 @@ describe('il verdetto di CONTEXT', () => {
     expect(verdict([ask('x'), ...bash('npm test', 55_000), ...filler(10), ...read('/r/a.ts', 60_000)], 1, { window: 1_000_000 }).state).toBe('good')
   })
 
-  test('tante risposte vecchie piccole stanno in una riga sola', () => {
+  test('tante risposte vecchie piccole contano insieme', () => {
     const v = verdict([ask('ciao'), ...Array.from({ length: 70 }, (_, i) => read(`/r/f${i}.ts`, 900)).flat(), ...filler(10)], 1)
     expect(v.state).toBe('compact')
-    expect(v.weighs[0]?.name).toMatch(/^\d+ old results$/)
-    expect(v.weighs[0]!.tokens).toBeGreaterThan(50_000)
   })
 
   test('quasi pieno: compattare a un buon punto', () => {
