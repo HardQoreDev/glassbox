@@ -38,9 +38,9 @@ CONTEXT opens on a verdict about the last request, with what to do about it:
 - **The context is getting full**: above 70% of its limit, which is where Claude Code compacts by itself when that comes before the end of the window.
 - **Claude may be going in circles**: the same call failed 3 or more times in a row with the same error (numbers aside, since timings change), the last time since your last prompt. It comes before the others.
 
-The bar shows the last request over the model's window: system, earlier turns, new input, output. When Claude Code compacts by itself before the end of the window, `┃` marks where, and the line under it says at how many tokens and how many are left.
+The bar shows the last request over the context window: system, earlier turns, new input, output. When Claude Code compacts by itself before the end of the window, `┃` marks where, and the line under it says at how many tokens and how many are left.
 
-The context in use is the status line's: the input of the last request over the model's window, without the answer. Its color follows how close compaction is, not the percentage alone.
+The context in use is the status line's: the input of the last request, without the answer, over the window Claude Code compacts in when that is smaller than the model's (400k of 1M, say). It moves with every answer, not only at the end of a turn. Its color follows how close compaction is, not the percentage alone.
 
 Under it, **WHAT TAKES SPACE** lists at most three items, each with its weight and why it is there (a click opens the item in the request; MCP tools never used are listed too, but `/compact` does not free them), and **ON TRACK** the signs of repetition: the same error again, a file edited 6 or more times for one prompt, more than 25 requests for one prompt. They are counts, not a judgement of the work, and a command that hides its failure (`npm test | tail`) is not seen as failed.
 

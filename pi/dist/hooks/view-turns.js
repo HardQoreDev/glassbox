@@ -308,7 +308,7 @@ export function turnLines(width, act) {
             h(el.Text, { color: markColor }, `${mark} `),
             h(el.Button, { key: `turn:${t.n}`, plain: true, dimColor: !isOpen && t !== turns.live, label: label, onPress: () => toggle(t.n) }),
             h(el.Text, null, `${fill} `),
-            h(el.Text, null, barRuns(t, l.window, barW).map(s => (h(el.Text, { color: s.color }, s.text)))),
+            h(el.Text, null, barRuns(t, contextUse().window, barW).map(s => (h(el.Text, { color: s.color }, s.text)))),
             h(el.Text, { color: "#c9c9c9" }, ` ${right}`))));
         if (!isOpen)
             continue;
