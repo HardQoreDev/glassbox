@@ -80,10 +80,17 @@ export function reclaimable(items) {
     const failed = items.filter(x => x.kind === 'results' && x.isError);
     return { stale, copies, failed, all: new Set([...stale, ...copies, ...failed]) };
 }
+/**
+ * La finestra su cui si misura il contesto, come nella status line: quella di
+ * compattazione se è più piccola di quella del modello (400k su 1M, per esempio).
+ */
+export const windowOf = (model, breakdown) => {
+    const known = [model, breakdown?.rawMaxTokens].filter((n) => n !== undefined && n > 0);
+    return known.length ? Math.min(...known) : undefined;
+};
 export function statsOf(l, calls, breakdown, seen = {}) {
     const done = l.turns.filter(t => t.input !== undefined);
-    // La finestra del modello, come nella status line; quella di compattazione, più piccola, è il limite sotto.
-    const window = l.window ?? breakdown?.rawMaxTokens;
+    const window = windowOf(l.window, breakdown);
     const rows = empty();
     const tips = [];
     const tip = (tab, level, text) => tips.push({ tab, level, text });

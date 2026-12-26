@@ -3,6 +3,7 @@ import { stepSeen } from './sessions';
 import { endRecord, recordRequest, recordTurn } from './record';
 import { afterTurn, endShare } from './share';
 import { chunk, createLedger, promptStarted, stepEnded, stepStarted, systemTokens, toolAnswered } from './vendor/turns';
+import { windowOf } from './stats';
 import { redraw } from './ui';
 const KEEP = 200;
 const COLUMNS = 60;
@@ -42,23 +43,48 @@ const safeJson = (v) => {
 export const lastDone = () => [...turns.ledger.turns].reverse().find(t => t.input !== undefined);
 /**
  * Quanto contesto è in uso, con gli stessi numeri della status line: l'input
- * dell'ultima richiesta sulla finestra del modello, senza la risposta. Senza la
+ * dell'ultima richiesta, senza la risposta, sulla finestra di `windowOf`. Senza la
  * misura del motore, dal registro; dopo una compattazione, niente fino alla
  * richiesta dopo. `limit` è dove il motore compatta da solo, se è prima.
  */
 export function contextUse() {
-    const window = turns.measured?.window ?? turns.ledger.window;
+    const window = windowOf(turns.measured?.window ?? turns.ledger.window, turns.breakdown);
     const last = lastDone();
     const isCompacted = turns.compactedAt !== undefined && last !== undefined && last.n <= turns.compactedAt;
     const tokens = turns.measured?.tokens ?? (isCompacted ? undefined : last?.input);
-    const percent = tokens === undefined ? undefined : (turns.measured?.percent ?? (window ? Math.round((tokens / window) * 100) : undefined));
+    const percent = tokens === undefined ? undefined : window ? Math.min(100, Math.round((tokens / window) * 100)) : undefined;
     return { tokens, window, percent, limit: turns.breakdown?.autoCompactThreshold ?? window };
+}
+/**
+ * La misura del motore arriva a fine turno, la status line si aggiorna a ogni
+ * risposta: l'input di una risposta appena finita è la misura nuova.
+ */
+function measureStep(usage) {
+    const window = turns.measured?.window ?? turns.ledger.window;
+    if (!usage || !window)
+        return;
+    const tokens = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
+    if (tokens > 0)
+        turns.measured = { window, tokens };
 }
 /** Quello che la tendina sa oltre al registro: i messaggi dell'ultima richiesta vista partire, i subagent, gli skill. */
 export function seenNow() {
     const last = lastDone();
     const messages = last ? sentMessages(last.n) : undefined;
     return { ...(last && messages ? { sent: { n: last.n, messages } } : {}), agents: turns.agents, skills: turns.skills };
+}
+/** Rilegge in disparte il contesto per categoria, a meno che intanto ne arrivi uno più nuovo. */
+function readBreakdown($) {
+    const { ledger, breakdown: was } = turns;
+    void $.session
+        .usage({ breakdown: 'summary', columns: COLUMNS })
+        .then(u => {
+        if (turns.ledger !== ledger || turns.breakdown !== was || !u.context.breakdown)
+            return;
+        turns.breakdown = u.context.breakdown;
+        redraw($);
+    })
+        .catch(() => undefined);
 }
 /** All'avvio della sessione: un registro vuoto e la finestra di contesto. */
 export async function startTurns($) {
@@ -81,16 +107,7 @@ export async function startTurns($) {
     }
     // Dove Claude Code compatta da solo, per la barra: si sa già prima della prima
     // risposta. La stima è locale, e la sessione non l'aspetta.
-    const ledger = turns.ledger;
-    void $.session
-        .usage({ breakdown: 'summary', columns: COLUMNS })
-        .then(u => {
-        if (turns.ledger !== ledger || turns.breakdown || !u.context.breakdown)
-            return;
-        turns.breakdown = u.context.breakdown;
-        redraw($);
-    })
-        .catch(() => undefined);
+    readBreakdown($);
     // il primo turno di una sessione nuova misura quello che ogni richiesta porta con sé
     turns.ledger.isFresh = (await $.session.messages().catch(() => [1])).length === 0;
 }
@@ -163,6 +180,10 @@ export const registerTurns = (on) => {
         }
         const r = await stream.result;
         stepEnded(turns.ledger, turn, r.usage, r.stopReason);
+        measureStep(r.usage);
+        // La finestra di compattazione il motore la sa solo dopo la prima risposta: non si aspetta la fine del turno.
+        if (e.index === 0)
+            readBreakdown($);
         // La cache di questa sessione riparte da adesso: la sua riga in SESSIONS lo sa subito.
         stepSeen(r.usage);
         if (turns.live === turn)
@@ -207,6 +228,9 @@ export const registerTurns = (on) => {
         const r = await next(e);
         if (e.agentId === undefined && e.trigger !== 'precompute' && r.skip === undefined) {
             turns.compactedAt = turns.ledger.turns.at(-1)?.n;
+            // Neanche la misura: fino alla risposta dopo non si sa quanto è pieno.
+            if (turns.measured)
+                turns.measured = { window: turns.measured.window };
             redraw($);
         }
         return r;

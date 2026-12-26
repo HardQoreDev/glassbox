@@ -398,7 +398,7 @@ export function turnLines(width: number, act: TurnActions): Line[] {
         <el.Button key={`turn:${t.n}`} plain dimColor={!isOpen && t !== turns.live} label={label} onPress={() => toggle(t.n)} />
         <el.Text>{`${fill} `}</el.Text>
         <el.Text>
-          {barRuns(t, l.window, barW).map(s => (
+          {barRuns(t, contextUse().window, barW).map(s => (
             <el.Text color={s.color}>{s.text}</el.Text>
           ))}
         </el.Text>

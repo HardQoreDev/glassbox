@@ -6,7 +6,7 @@
 import type { SessionContextBreakdown } from 'claude-code'
 
 import type { Item } from './anatomy'
-import { FULL_SHARE, LONG_LOOP, PRELOAD_SHARE, PRELOAD_TOKENS, UNUSED_MIN_REQUESTS, reclaimable, weightsOf } from './stats'
+import { FULL_SHARE, LONG_LOOP, PRELOAD_SHARE, PRELOAD_TOKENS, UNUSED_MIN_REQUESTS, reclaimable, weightsOf, windowOf } from './stats'
 import type { Calls, Seen } from './stats'
 import { oneLine } from './ui'
 import type { Ledger } from './vendor/turns'
@@ -134,11 +134,11 @@ const nothing = (text: string): Verdict => ({ state: 'none', title: 'Nothing to 
 export function verdictOf(l: Ledger, calls: Calls, breakdown?: SessionContextBreakdown, seen: Seen = {}, compactedAt?: number): Verdict {
   const done = l.turns.filter(t => t.input !== undefined)
   const last = done.at(-1)
-  // Come la status line: quello che si è mandato, senza la risposta, sulla finestra del modello.
+  // Come la status line: quello che si è mandato, senza la risposta, sulla stessa finestra.
   const used = last?.input
   if (!last || used === undefined) return nothing('The verdict comes after the first answer.')
   if (compactedAt !== undefined && last.n <= compactedAt) return nothing('Just compacted: the verdict comes with the next request.')
-  const window = l.window ?? breakdown?.rawMaxTokens
+  const window = windowOf(l.window, breakdown)
   const limit = breakdown?.autoCompactThreshold ?? window
   const isFull = limit !== undefined && used > limit * FULL_SHARE
   const inUse = `${roundTokens(used)}${window ? ` of ${roundTokens(window)}` : ''} in use`

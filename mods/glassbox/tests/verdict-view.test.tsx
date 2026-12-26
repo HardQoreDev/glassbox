@@ -123,7 +123,7 @@ describe('la finestra CONTEXT', () => {
     on('session.compact', () => ({ messages: MSGS }))
     await start($)
     await run($, [{ command: 'ls', text: 'ok' }])
-    // La status line: l'input dell'ultima richiesta sulla finestra del modello.
+    // La status line: l'input dell'ultima richiesta sulla finestra che li conta.
     await $.session.measure({ context: { window: 1_000_000, tokens: 272_331, percent: 27 }, rateLimits: [], changed: ['context'] })
     const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
     expect((await ui.find({ key: 'tile:turns' }))?.text).toContain('27%')
@@ -138,6 +138,33 @@ describe('la finestra CONTEXT', () => {
     await ui.redraw()
     expect((await ui.find({ key: 'tile:turns' }))?.text).toContain('none yet')
     await ui.unmount()
+  })
+
+  test('sulla finestra di compattazione, come la status line, già durante il turno', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    const was = BREAKDOWN.value
+    const windowAt = (n: number) => (BREAKDOWN.value = { categories: [], agents: [], memoryFiles: [], mcpTools: [], rawMaxTokens: n, autoCompactThreshold: 367_000 } as never)
+    windowAt(1_000_000)
+    fakeEngine(on)
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    await start($)
+    await settle()
+    // La misura del turno prima: la supera ogni risposta, senza aspettare la fine del turno.
+    await $.session.measure({ context: { window: 1_000_000, tokens: 300_000, percent: 30 }, rateLimits: [], changed: ['context'] })
+    // La finestra di compattazione arriva con la prima risposta.
+    windowAt(400_000)
+    await run($, [{ command: 'ls', text: 'x'.repeat(80_000) }])
+    await settle()
+    const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
+    const tile = (await ui.find({ key: 'tile:turns' }))?.text ?? ''
+    await ui.press({ key: 'tile:turns' })
+    await ui.redraw()
+    const used = Number(/(\d+)k of 400k in use/.exec((await rowsOf(ui)).join('\n'))?.[1])
+    expect(used).toBeGreaterThan(14)
+    expect(used).toBeLessThan(100)
+    expect(Math.abs(Number(/(\d+)%/.exec(tile)?.[1]) - used / 4)).toBeLessThan(1)
+    await ui.unmount()
+    BREAKDOWN.value = was
   })
 
   test('la barra in cima, con il segno dove Claude Code compatta da solo', { timeoutMs: 40_000 }, async ($, on) => {

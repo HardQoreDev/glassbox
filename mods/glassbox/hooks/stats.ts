@@ -121,10 +121,18 @@ export function reclaimable(items: readonly Item[]) {
   return { stale, copies, failed, all: new Set([...stale, ...copies, ...failed]) }
 }
 
+/**
+ * La finestra su cui si misura il contesto, come nella status line: quella di
+ * compattazione se è più piccola di quella del modello (400k su 1M, per esempio).
+ */
+export const windowOf = (model: number | undefined, breakdown?: { rawMaxTokens?: number }): number | undefined => {
+  const known = [model, breakdown?.rawMaxTokens].filter((n): n is number => n !== undefined && n > 0)
+  return known.length ? Math.min(...known) : undefined
+}
+
 export function statsOf(l: Ledger, calls: Calls, breakdown?: SessionContextBreakdown, seen: Seen = {}): Stats {
   const done = l.turns.filter(t => t.input !== undefined)
-  // La finestra del modello, come nella status line; quella di compattazione, più piccola, è il limite sotto.
-  const window = l.window ?? breakdown?.rawMaxTokens
+  const window = windowOf(l.window, breakdown)
   const rows = empty()
   const tips: Tip[] = []
   const tip = (tab: Tab, level: Level, text: string) => tips.push({ tab, level, text })

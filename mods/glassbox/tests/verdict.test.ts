@@ -109,7 +109,7 @@ describe('il verdetto di CONTEXT', () => {
     // La compattazione viene prima della fine della finestra: conta quella, ma i numeri restano quelli della status line.
     const breakdown = { rawMaxTokens: 400_000, autoCompactThreshold: 200_000, categories: [], agents: [], memoryFiles: [], mcpTools: [] } as never
     const early = verdict([ask('ciao'), ...read('/r/big.ts', 130_000)], 1, { window: 1_000_000, breakdown })
-    expect(early.text).toBe('148k of 1.0M in use: compact at a stopping point, or it compacts by itself at 200k.')
+    expect(early.text).toBe('148k of 400k in use: compact at a stopping point, or it compacts by itself at 200k.')
   })
 
   test('lo stesso errore tre volte di fila: Claude gira in tondo, anche se cambiano i tempi', () => {
