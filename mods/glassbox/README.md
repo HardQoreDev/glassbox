@@ -42,9 +42,19 @@ The bar shows the last request over the context window: system, earlier turns, n
 
 The context in use is the status line's: the input of the last request, without the answer, over the window Claude Code compacts in when that is smaller than the model's (400k of 1M, say). It moves with every answer, not only at the end of a turn. Its color follows how close compaction is, not the percentage alone.
 
-Under it, **WHAT TAKES SPACE** lists at most three items, each with its weight and why it is there (a click opens the item in the request; MCP tools never used are listed too, but `/compact` does not free them), and **ON TRACK** the signs of repetition: the same error again, a file edited 6 or more times for one prompt, more than 25 requests for one prompt. They are counts, not a judgement of the work, and a command that hides its failure (`npm test | tail`) is not seen as failed.
+Under it, **WHAT TAKES SPACE** lists the heaviest tool results, each with its weight and why it is there, then what `/compact` does not free (MCP tools never used, what is loaded at the start), and **ON TRACK** the signs of repetition: the same error again, a file edited 6 or more times for one prompt, more than 25 requests for one prompt. They are counts, not a judgement of the work, and a command that hides its failure (`npm test | tail`) is not seen as failed.
 
-The buttons write in your prompt and send nothing: read it, change it, press Enter. **compact** writes `/compact` with what to keep and what to drop; **start fresh** asks Claude for a short brief to paste after `/clear`; **new approach** asks it to stop and list what it tried; **rewind** writes `/rewind`. A prompt you are already writing is left alone.
+A click on an item opens its card: whether it is still needed and why, each time it came in with the line that says how it went, and a few lines of the last one. `summarize` asks a small model for two or three sentences on that text alone; `full text` opens it all.
+
+**smart compact** splits the tool results into items to keep or drop:
+
+- dropped: a run that was run again, a read followed by an edit of that file, an extra copy, old output, an old failure;
+- kept: the last 10 requests, with nothing newer;
+- **not sure**, kept until someone decides: files, web pages and agent reports read long ago. `ask Haiku` sends the small model a short excerpt of each and your latest prompts, not the conversation; when it is not sure either, the item stays.
+
+A click on an item changes it, and your choice wins. **write the command** puts a `/compact` in your prompt that asks for the decisions, the open errors and the next step, for the kept files their path and what matters in them rather than their text, and names what to leave out. When the prompt cache is about to expire, or has, the screen says so. `/compact` rewrites a summary, it does not remove single items: after it, Glassbox looks for the kept files and commands in the summary, lists the ones it does not name, and **bring them back** writes a prompt to read or run them again. A name found does not prove every detail is there.
+
+The buttons write in your prompt and send nothing: read it, change it, press Enter. **start fresh** asks Claude for a short brief to paste after `/clear`; **new approach** asks it to stop and list what it tried; **rewind** writes `/rewind`. A prompt you are already writing is left alone.
 
 `details`, next to the title, shows the requests one by one, with `analyze` and `stats`; the rest of this chapter is about them.
 

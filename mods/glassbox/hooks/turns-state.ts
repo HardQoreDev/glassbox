@@ -13,6 +13,7 @@ import { chunk, createLedger, promptStarted, stepEnded, stepStarted, systemToken
 import type { Ledger, Turn } from './vendor/turns'
 import { windowOf } from './stats'
 import type { AgentUse, Seen, Tab } from './stats'
+import { compacted, resetSmart } from './smart'
 import { redraw } from './ui'
 
 const KEEP = 200
@@ -108,6 +109,7 @@ export async function startTurns($: EngineInterface): Promise<void> {
   turns.follow = true
   turns.breakdown = undefined
   turns.compactedAt = undefined
+  resetSmart()
   turns.measured = undefined
   turns.showDetails = false
   turns.calls.clear()
@@ -244,6 +246,7 @@ export const registerTurns = (on: On): void => {
       turns.compactedAt = turns.ledger.turns.at(-1)?.n
       // Neanche la misura: fino alla risposta dopo non si sa quanto è pieno.
       if (turns.measured) turns.measured = { window: turns.measured.window }
+      if (r.messages) compacted(e.trigger, e.instructions, r)
       redraw($)
     }
     return r

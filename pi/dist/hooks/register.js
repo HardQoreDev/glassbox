@@ -16,7 +16,8 @@ import { C, PALETTES, PALETTE_IDS, paletteNow, usePalette } from './palette';
 import { startShare, team, teamBadge, teamCommand, teamInfo, teamSummary } from './share';
 import { statsOf, statsText } from './stats';
 import { record, touchedList } from './touched';
-import { approachText, compactText, freshText, verdictOf } from './verdict';
+import { againText, askDoubts, cacheNote, compactText, keeps, planOf, smart, summarize } from './smart';
+import { approachText, freshText, verdictOf } from './verdict';
 import { lastDone, registerTurns, seenNow, startTurns, toolDone, turns } from './turns-state';
 import { fit, len, redraw, safeTree } from './ui';
 import { join } from './vendor/filetree';
@@ -37,6 +38,7 @@ import { contextBar, turnLines, turnsInfo } from './view-turns';
 import { startVox, stopVox, vox, voxActions } from './vox';
 import { synthInfo, synthLines, synthPinned, synthTools } from './view-synth';
 import { voxInfo, voxLines, voxPinned, voxTools } from './view-vox';
+import { afterLines, itemLines, smartLines } from './view-smart';
 import { verdictLines } from './view-verdict';
 import { voxEditLines } from './view-vox-edit';
 const PANE = 'glassbox';
@@ -731,18 +733,59 @@ export const register = (on, options) => {
                     .catch(err => $.ui.toast(`#${t.n} ${part}: not shown: ${err instanceof Error ? err.message : err}`));
                 if (!turns.showDetails) {
                     const v = verdictOf(turns.ledger, turns.calls, turns.breakdown, seenNow(), turns.compactedAt);
-                    return verdictLines(inner, v, {
-                        compact: () => void fillPrompt($, compactText(v, turns.ledger.turns.at(-1)?.prompt, touchedList().map(t => t.path.split('/').pop() ?? t.path))),
+                    const t = turns.ledger.turns.find(x => x.n === v.n);
+                    const messages = t ? sentMessages(t.n) : undefined;
+                    const plan = t?.input !== undefined && messages ? planOf(t.n, messages, t.input, turns.ledger.baseline ?? turns.ledger.system) : undefined;
+                    const go = (page, item = '') => {
+                        Object.assign(smart, { page, item });
+                        offset.turns = 0;
+                        redraw($);
+                    };
+                    const again = () => redraw($);
+                    const act = {
+                        back: () => go('home'),
+                        smart: () => go('smart'),
+                        pick: e => {
+                            smart.picks.set(e.id, !keeps(e));
+                            redraw($);
+                        },
+                        item: e => go('item', e.id),
+                        ask: () => void (plan && messages && askDoubts($, plan, messages, again)),
+                        write: () => {
+                            if (!plan)
+                                return;
+                            smart.written = plan.entries.filter(keeps);
+                            void fillPrompt($, compactText(plan, turns.ledger.turns.at(-1)?.prompt, touchedList().map(x => x.path.split('/').pop() ?? x.path)));
+                        },
+                        reset: () => {
+                            smart.picks.clear();
+                            smart.asked.clear();
+                            smart.note = '';
+                            redraw($);
+                        },
+                        summarize: e => void (messages && summarize($, e, messages, again)),
+                        open: x => void (t && messages && show(t, partAt(messages, x.message), x)),
+                        again: () => void fillPrompt($, againText(smart.after?.checks.filter(c => !c.isFound) ?? [])),
+                        close: () => {
+                            smart.after = undefined;
+                            redraw($);
+                        },
+                    };
+                    const self = selfSession();
+                    const cache = cacheNote(self && cacheOf(self, now), SOON_MS);
+                    const entry = plan?.entries.find(e => e.id === smart.item);
+                    if (plan && smart.page === 'smart')
+                        return smartLines(inner, plan, act, cache);
+                    if (plan && messages && smart.page === 'item' && entry)
+                        return itemLines(inner, plan, entry, messages, act);
+                    const home = verdictLines(inner, v, {
+                        smart: act.smart,
                         fresh: () => void fillPrompt($, freshText(host.clear)),
                         approach: () => void (v.stuck && fillPrompt($, approachText(v.stuck))),
                         rewind: () => void fillPrompt($, host.rewind),
-                        open: at => {
-                            const t = turns.ledger.turns.find(x => x.n === v.n);
-                            const messages = t ? sentMessages(t.n) : undefined;
-                            if (t && messages)
-                                show(t, partAt(messages, at.message), at);
-                        },
-                    }, contextBar(inner, show), view === 'list');
+                        item: act.item,
+                    }, contextBar(inner, show), view === 'list', plan, cache);
+                    return [...afterLines(inner, act), ...home];
                 }
                 return turnLines(inner, {
                     toggle: n => {

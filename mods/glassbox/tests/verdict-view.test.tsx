@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { BREAKDOWN, DRAFT, MESSAGES, PANE, REPLIES, STORE, fakeEngine, settle, start } from './engine'
+import { BREAKDOWN, COMPLETE, DRAFT, MESSAGES, PANE, REPLIES, STORE, fakeEngine, settle, start } from './engine'
 
 const MSGS = [{ role: 'user', text: 'riassunto', toolUses: [] }] as never
 const PROPS = { ...PANE.props, bodyColumns: 64, scroll: { offset: 0, bodyRows: 40 } }
@@ -57,35 +57,62 @@ describe('la finestra CONTEXT', () => {
     expect(await ui.find({ key: 'turn:1' })).toBeUndefined()
     expect(await ui.find({ key: 'turns-analyze' })).toBeUndefined()
 
-    await ui.press({ key: 'verdict-compact' })
+    // Lo smart compact: una riga per voce, un clic la cambia, il comando segue le scelte.
+    await ui.press({ key: 'verdict-smart' })
+    await ui.redraw()
+    const page = async () => (await rowsOf(ui)).join('\n')
+    expect(await page()).toMatch(/56k to leave out · \d+k? to keep/)
+    expect(await page()).toMatch(/✕ drop +56k +npm test, 4 old runs/)
+    await ui.press({ key: 'pick:0' })
+    await ui.redraw()
+    expect(await page()).toMatch(/✓ keep +56k +npm test, 4 old runs/)
+    await ui.press({ key: 'smart-reset' })
+    await ui.redraw()
+    await ui.press({ key: 'smart-write' })
     await settle()
     expect(DRAFT.fills).toHaveLength(1)
-    expect(DRAFT.text).toStartWith('/compact Keep the task (sistema il login)')
+    expect(DRAFT.text).toStartWith('/compact Keep the task (sistema il login), the decisions taken and why')
+    expect(DRAFT.text).toContain('Leave out: npm test, 4 old runs')
+    await ui.press({ key: 'smart-back' })
+    await ui.redraw()
     // Quello che ha scritto il pulsante si sostituisce; quello che ha scritto la persona no.
     await ui.press({ key: 'verdict-fresh' })
     await settle()
     expect(DRAFT.text).toContain('I will run /clear and paste it.')
     DRAFT.text = 'una mia frase'
-    await ui.press({ key: 'verdict-compact' })
+    await ui.press({ key: 'verdict-fresh' })
     await settle()
     expect(DRAFT.text).toBe('una mia frase')
 
-    // Una voce apre il suo blocco.
+    // Una voce apre la sua scheda; il testo intero è un passo più in là, e si torna alla scheda.
     await ui.press({ key: 'weigh:0' })
+    await ui.redraw()
+    expect(await page()).toContain('You can drop this')
+    expect(await page()).toContain('WHEN IT CAME IN')
+    const asked = COMPLETE.prompts.length
+    await ui.press({ key: 'item-sum' })
+    await settle()
+    await ui.redraw()
+    expect(COMPLETE.prompts).toHaveLength(asked + 1)
+    expect(await page()).toContain('SUMMARY BY HAIKU')
+    await ui.press({ key: 'item-full' })
     await settle()
     await ui.redraw()
     expect(await ui.find({ type: 'Text', text: /^▸ tool_result · Bash/ })).toBeDefined()
     await ui.press({ key: 'context-back' })
+    await ui.redraw()
+    expect(await page()).toContain('You can drop this')
+    await ui.press({ key: 'smart-back' })
     await ui.redraw()
 
     await ui.press({ key: 'turns-details' })
     await ui.redraw()
     expect(await ui.find({ key: 'turn:15' })).toBeDefined()
     expect(await ui.find({ key: 'turns-analyze' })).toBeDefined()
-    expect(await ui.find({ key: 'verdict-compact' })).toBeUndefined()
+    expect(await ui.find({ key: 'verdict-smart' })).toBeUndefined()
     await ui.press({ key: 'turns-details' })
     await ui.redraw()
-    expect(await ui.find({ key: 'verdict-compact' })).toBeDefined()
+    expect(await ui.find({ key: 'verdict-smart' })).toBeDefined()
     await ui.unmount()
   })
 
@@ -137,6 +164,39 @@ describe('la finestra CONTEXT', () => {
     await $.session.compact({ trigger: 'manual', messages: MSGS })
     await ui.redraw()
     expect((await ui.find({ key: 'tile:turns' }))?.text).toContain('none yet')
+    await ui.unmount()
+  })
+
+  test('dopo il compact scritto da qui dice quali voci tenute il riassunto non nomina', { timeoutMs: 40_000 }, async ($, on) => {
+    STORE.view = 'grid'
+    DRAFT.text = ''
+    fakeEngine(on)
+    on('session.compact', () => ({ messages: [{ role: 'user', text: 'Riassunto: npm test passa.', toolUses: [] }], tokensBefore: 84_000, tokensAfter: 39_000 }) as never)
+    await start($)
+    await run($, [{ command: 'npm test', text: 'a'.repeat(48_000) }, { command: 'cat schema.sql', text: 'b'.repeat(8_000) }, ...[1, 2, 3].map(i => ({ command: 'npm run e2e', text: `${i}`.padEnd(48_000, 'c') }))])
+    const ui = await $.ui.mount({ ...PANE, props: PROPS, surface: 'terminal' })
+    const page = async () => {
+      await ui.redraw()
+      return (await rowsOf(ui)).join('\n')
+    }
+    await ui.press({ key: 'tile:turns' })
+    await ui.redraw()
+    await ui.press({ key: 'verdict-smart' })
+    await ui.redraw()
+    await ui.press({ key: 'smart-write' })
+    await settle()
+    await $.session.compact({ trigger: 'manual', instructions: DRAFT.text.replace('/compact ', ''), messages: MSGS })
+    const text = await page()
+    expect(text).toContain('84k → 39k')
+    expect(text).toMatch(/✓ npm test/)
+    expect(text).toMatch(/! cat schema\.sql/)
+    DRAFT.text = ''
+    await ui.press({ key: 'after-again' })
+    await settle()
+    expect(DRAFT.text).toContain('run cat schema.sql')
+    expect(DRAFT.text).not.toContain('run npm test')
+    await ui.press({ key: 'after-close' })
+    expect(await page()).not.toContain('WHAT YOU WANTED TO KEEP')
     await ui.unmount()
   })
 
@@ -211,7 +271,7 @@ describe('la finestra CONTEXT', () => {
     await start($)
     await run($, [...[1, 2, 3, 4].map(i => ({ command: 'npm test', text: `${i}`.padEnd(56_000, 'x') })), ...Array.from({ length: 10 }, (_, i) => ({ command: `echo ${i}`, text: 'ok' }))])
     const ui = await $.ui.mount({ ...PANE, props: { ...PROPS, scroll: { offset: 0, bodyRows: 30 } }, surface: 'terminal' })
-    expect(await ui.find({ key: 'verdict-compact' })).toBeDefined()
+    expect(await ui.find({ key: 'verdict-smart' })).toBeDefined()
     await ui.unmount()
   })
 

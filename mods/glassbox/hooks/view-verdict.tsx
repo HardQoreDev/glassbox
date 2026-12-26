@@ -4,18 +4,21 @@
 import { C } from './palette'
 import { fit, len, wrapText } from './ui'
 import type { Line } from './ui'
+import { totals } from './smart'
+import type { Entry, Plan } from './smart'
 import { roundTokens } from './verdict'
 import type { Sign, Verdict, Weigh } from './verdict'
 import { BESIDE_MIN, banner, besideLines, blank, cardLines } from './view-cards'
 import type { Action, Row, Tone } from './view-cards'
+import { entryRows } from './view-smart'
 
 export type VerdictActions = {
-  compact: () => void
+  smart: () => void
   fresh: () => void
   approach: () => void
   rewind: () => void
-  /** Apre il blocco di una voce nella richiesta letta. */
-  open: (at: { message: number; block: number }) => void
+  /** Apre la scheda di una voce. */
+  item: (e: Entry) => void
 }
 
 const TONE: Record<Verdict['state'], Tone> = { none: 'good', good: 'good', compact: 'warn', full: 'warn', circles: 'bad' }
@@ -27,16 +30,19 @@ const SIGN = (): Record<Sign['level'], { mark: string; color: string }> => ({
 })
 // Il peso a destra della sua colonna: ` 22k`.
 const SIZE_W = 5
+// Le voci della conversazione nella prima schermata; le altre sono nello smart compact.
+const HOME_ENTRIES = 5
+// Quando non è ancora ora, il pulsante c'è lo stesso se c'è almeno questo da lasciare.
+const WORTH_TOKENS = 10_000
 
-/** Le voci: il peso e il nome, e il motivo a destra se ci sta (`isWide`), se no sotto. */
-function weighRows(w: number, list: readonly Weigh[], isWide: boolean, open: VerdictActions['open']): Row[] {
+/** Quello che si carica comunque: il peso e il nome, e il motivo a destra se ci sta (`isWide`), se no sotto. */
+function weighRows(w: number, list: readonly Weigh[], isWide: boolean): Row[] {
   const whyW = isWide ? Math.max(0, ...list.map(x => len(x.why))) + 2 : 0
   const nameW = Math.max(6, w - SIZE_W - 3 - whyW)
-  return list.flatMap((x, i): Row[] => {
+  return list.flatMap((x): Row[] => {
     const size = { text: `${roundTokens(x.tokens).padStart(SIZE_W)}  `, color: x.isWaste ? C.warn : C.dim, bold: true }
     const text = fit(x.name, nameW)
-    const at = x.at
-    const name = { text, color: C.ink, ...(at ? { key: `weigh:${i}`, label: `Open ${x.name}`, press: () => open(at) } : {}) }
+    const name = { text, color: C.ink }
     if (isWide) return [[size, name, { text: `${' '.repeat(nameW - len(text))}${x.why.padStart(whyW)}`, color: C.dim }]]
     return [[size, name], [{ text: `${' '.repeat(SIZE_W + 2)}${fit(x.why, nameW)}`, color: C.dim }]]
   })
@@ -48,7 +54,7 @@ const signRows = (w: number, list: readonly Sign[]): Row[] =>
     return wrapText(s.text, Math.max(8, w - 4)).map((t, i): Row => [{ text: i === 0 ? ` ${mark} ` : '   ', color, bold: true }, { text: t, color: s.level === 'good' ? C.ok : C.ink }])
   })
 
-export function verdictLines(w: number, v: Verdict, act: VerdictActions, bar: readonly Line[], isTight = false): Line[] {
+export function verdictLines(w: number, v: Verdict, act: VerdictActions, bar: readonly Line[], isTight = false, plan?: Plan, cache = ''): Line[] {
   const actions: Action[] =
     v.state === 'circles'
       ? [
@@ -57,17 +63,20 @@ export function verdictLines(w: number, v: Verdict, act: VerdictActions, bar: re
         ]
       : v.state === 'compact' || v.state === 'full'
         ? [
-            { key: 'verdict-compact', label: 'compact', press: act.compact },
+            ...(plan?.entries.length ? [{ key: 'verdict-smart', label: 'smart compact', press: act.smart }] : []),
             { key: 'verdict-fresh', label: 'start fresh', press: act.fresh },
           ]
-        : []
+        : v.state === 'good' && plan && totals(plan).drop >= WORTH_TOKENS
+          ? [{ key: 'verdict-smart', label: 'smart compact', press: act.smart }]
+          : []
   const mark = v.state === 'good' ? '✓' : v.state === 'none' ? '·' : '!'
-  const notice = banner(w, TONE[v.state], mark, v.title, v.text, actions, isTight)
+  const notice = banner(w, TONE[v.state], mark, v.title, v.state === 'compact' || v.state === 'full' ? [v.text, cache].filter(Boolean).join(' ') : v.text, actions, isTight)
   // La barra in cima; con poche righe sotto l'avviso, che ha i pulsanti.
   const out = isTight ? [...notice, ...bar] : [...bar, blank, ...notice]
-  if (v.weighs.length === 0 && v.signs.length === 0) return out
+  const list = plan?.entries.slice(0, HOME_ENTRIES) ?? []
+  if (list.length === 0 && v.weighs.length === 0 && v.signs.length === 0) return out
   const isCalm = v.signs.every(s => s.level === 'good')
-  const weighs = (width: number, isWide: boolean) => ({ title: 'WHAT TAKES SPACE', color: C.turns, rows: v.weighs.length ? weighRows(width, v.weighs, isWide, act.open) : [[{ text: ' nothing yet', color: C.dim }]] })
+  const weighs = (width: number, isWide: boolean) => ({ title: 'WHAT TAKES SPACE', color: C.turns, rows: list.length + v.weighs.length ? [...entryRows(width, list, isWide, act.item), ...weighRows(width, v.weighs, isWide)] : [[{ text: ' nothing yet', color: C.dim }]] })
   const track = (width: number) => ({ title: isCalm ? 'ON TRACK' : 'ON TRACK?', color: C.turns, rows: signRows(width, v.signs) })
   out.push(blank)
   // Affiancate quando i segnali sono i due ✓, che stanno in poche colonne; se

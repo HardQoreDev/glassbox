@@ -7,7 +7,7 @@ import { fit, len, wrapText } from './ui'
 import type { Els, Line } from './ui'
 
 /** Un pezzo di riga; con `press` è un pulsante, e `key` lo chiama. */
-export type Cell = { text: string; color?: string; bold?: boolean; bg?: string; key?: string; label?: string; press?: () => void }
+export type Cell = { text: string; /** I pezzi di un pulsante di più colori: `text` è il loro testo insieme. */ parts?: readonly Cell[]; color?: string; bold?: boolean; bg?: string; key?: string; label?: string; press?: () => void }
 export type Row = readonly Cell[]
 export type Card = { title: string; color: string; rows: readonly Row[] }
 export type Tone = 'good' | 'warn' | 'bad'
@@ -39,7 +39,7 @@ const cells = (el: Els, row: Row, w: number, bg: string) => {
       {row.map(c =>
         c.press ? (
           <el.Button key={c.key} plain label={c.label ?? c.text.trim()} onPress={c.press}>
-            {text(c)}
+            {c.parts ? c.parts.map(text) : text(c)}
           </el.Button>
         ) : (
           text(c)
@@ -49,6 +49,9 @@ const cells = (el: Els, row: Row, w: number, bg: string) => {
     </el.Box>
   )
 }
+
+/** Una riga sola, su `bg`. */
+export const rowLine = (w: number, row: Row, bg: string): Line => el => cells(el, row, w, bg)
 
 export const blank: Line = el => <el.Text> </el.Text>
 
