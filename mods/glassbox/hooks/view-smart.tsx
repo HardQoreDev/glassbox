@@ -21,7 +21,6 @@ export type SmartActions = {
   ask: () => void
   write: () => void
   reset: () => void
-  summarize: (e: Entry) => void
   /** Apre il testo intero di una risposta. */
   open: (x: Item) => void
   again: () => void
@@ -74,24 +73,24 @@ export function smartLines(w: number, p: Plan, act: SmartActions, cache: string)
     const asked = smart.picks.has(e.id) ? undefined : smart.asked.get(e.id)
     const why = smart.picks.has(e.id) ? 'your choice' : asked ? `${host.fast}: ${asked.why}` : e.fate === 'doubt' ? `not sure: ${e.why}` : e.why
     const isOpen = open.includes(e)
-    const mark = isKept ? (isOpen ? '? keep' : '✓ keep') : '✕ drop'
+    const mark = isKept ? (isOpen ? '? keep' : '✓ keep') : '✕ out '
     const nameW = w - 16
     const parts: Cell[] = [
       { text: ` ${mark}`, color: isKept && !isOpen ? C.ok : C.warn, bold: true },
       { text: ` ${size(e.tokens)}  `, color: C.dim },
       { text: pad(fit(e.name, nameW), nameW + 1), color: C.ink },
     ]
-    return [[{ text: parts.map(x => x.text).join(''), parts, key: `pick:${i}`, label: `${isKept ? 'Drop' : 'Keep'} ${e.name}`, press: () => act.pick(e) }], [{ text: `${' '.repeat(15)}${fit(why, nameW)}`, color: isOpen ? C.warn : C.dim }]]
+    return [[{ text: parts.map(x => x.text).join(''), parts, key: `pick:${i}`, label: `${isKept ? 'Leave out' : 'Keep'} ${e.name}`, press: () => act.pick(e) }], [{ text: `${' '.repeat(15)}${fit(why, nameW)}`, color: isOpen ? C.warn : C.dim }]]
   })
   const fixed: Row[] = [
     [{ text: ' · keep', color: C.dim }, { text: ` ${size(p.talk)}  `, color: C.dim }, { text: fit('messages, decisions and calls', w - 16), color: C.dim }],
     [{ text: ' · stay', color: C.dim }, { text: ` ${size(p.start)}  `, color: C.dim }, { text: fit('loaded at the start: comes back', w - 16), color: C.dim }],
   ]
-  return [head(w, 'smart compact', `${roundTokens(p.used)} in use`, act.back), blank, title!, rowLine(w, bar, C.tile), ...rest, blank, ...cardLines(w, { title: 'KEEP OR DROP', color: C.turns, rows: [...rows, ...fixed] })]
+  return [head(w, 'smart compact', `${roundTokens(p.used)} in use`, act.back), blank, title!, rowLine(w, bar, C.tile), ...rest, blank, ...cardLines(w, { title: 'KEEP OR LEAVE OUT', color: C.turns, rows: [...rows, ...fixed] })]
 }
 
 const JUDGE: Record<Entry['fate'], { mark: string; title: string }> = {
-  drop: { mark: '!', title: 'You can drop this' },
+  drop: { mark: '!', title: 'No longer needed' },
   doubt: { mark: '?', title: 'Not sure' },
   keep: { mark: '✓', title: 'Still in use' },
 }
@@ -103,7 +102,7 @@ export function itemLines(w: number, p: Plan, e: Entry, messages: readonly ApiMe
   const tone = e.fate === 'keep' ? 'good' : 'warn'
   const { mark, title } = JUDGE[e.fate]
   const asked = smart.asked.get(e.id)
-  const why = asked ? `${host.fast}: ${asked.why}.` : `${e.why[0]!.toUpperCase()}${e.why.slice(1)}.`
+  const why = asked ? `${asked.why[0]!.toUpperCase()}${asked.why.slice(1)}.` : `${e.why[0]!.toUpperCase()}${e.why.slice(1)}.`
   const shown = e.items.slice(-MAX_TIMES)
   const times = shown.map((x, i): Row => {
     const n = Math.max(1, p.n - x.age)
@@ -118,17 +117,16 @@ export function itemLines(w: number, p: Plan, e: Entry, messages: readonly ApiMe
   const cut = isRun ? lines.slice(-PREVIEW) : lines.slice(0, PREVIEW)
   const preview = cut.map((t): Row => [{ text: ` ${fit(safe(t), w - 2)}`, color: C.ink }])
   const summary = smart.summaries.get(e.id)
-  const text = summary ?? (smart.summing === e.id ? `${host.fast} is reading it…` : '')
+  const text = smart.summing.has(e.id) ? 'Reading it…' : (summary?.text ?? '')
   return [
     head(w, e.name, `${roundTokens(e.tokens)} · ${Math.round((e.tokens / Math.max(1, p.used)) * 100)}%`, act.back),
     blank,
-    ...banner(w, tone, mark, title, `${why} ${keeps(e) ? 'It will be kept.' : 'It will be left out.'}`, [
-      { key: 'item-smart', label: 'smart compact', press: act.smart },
+    ...banner(w, tone, mark, title, `${why} ${keeps(e) ? 'It stays when you compact.' : 'It goes when you compact; until then nothing changes.'}`, [
       { key: 'item-pick', label: keepLabel(e), press: () => act.pick(e) },
-      ...(summary === undefined && smart.summing === '' ? [{ key: 'item-sum', label: 'summarize', press: () => act.summarize(e) }] : []),
+      ...(keeps(e) ? [] : [{ key: 'item-smart', label: 'go to compact', press: act.smart }]),
       { key: 'item-full', label: 'full text', press: () => act.open(newest) },
     ]),
-    ...(text ? [blank, ...cardLines(w, { title: `SUMMARY BY ${host.fast.toUpperCase()}`, color: C.turns, rows: wrapText(text, w - 3).map((t): Row => [{ text: ` ${t}` }]) })] : []),
+    ...(text ? [blank, ...cardLines(w, { title: 'WHAT IT IS', color: C.turns, rows: wrapText(text, w - 3).map((t): Row => [{ text: ` ${t}` }]) })] : []),
     blank,
     ...cardLines(w, { title: 'WHEN IT CAME IN', color: C.turns, rows: [...(hidden > 0 ? [[{ text: ` ${hidden} older ones`, color: C.dim }]] : []), ...times] }),
     blank,
