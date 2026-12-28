@@ -44,11 +44,11 @@ The context in use is the status line's: the input of the last request, without 
 
 Under it, **WHAT TAKES SPACE** lists the heaviest tool results, each with its weight and why it is there, then what `/compact` does not free (MCP tools never used, what is loaded at the start), and **ON TRACK** the signs of repetition: the same error again, a file edited 6 or more times for one prompt, more than 25 requests for one prompt. They are counts, not a judgement of the work, and a command that hides its failure (`npm test | tail`) is not seen as failed.
 
-A click on an item opens its card: whether it is still needed and why, each time it came in with the line that says how it went, and a few lines of the last one. `summarize` asks a small model for two or three sentences on that text alone; `full text` opens it all.
+A click on an item opens its card: whether it is still needed and why, what it is in two or three sentences, each time it came in with the line that says how it went, and a few lines of the last one. The sentences are written by a small model as the card opens, from that item's command or path, its text (cut to about 16,000 characters) and your latest prompt, and kept until the item changes. **leave it out** and **keep it** only mark the item for the next smart compact: nothing leaves the context until you compact. **go to compact** opens the smart compact; `full text` opens it all.
 
-**smart compact** splits the tool results into items to keep or drop:
+**smart compact** splits the tool results into items to keep or leave out:
 
-- dropped: a run that was run again, a read followed by an edit of that file, an extra copy, old output, an old failure;
+- left out: a run that was run again, a read followed by an edit of that file, an extra copy, old output, an old failure;
 - kept: the last 10 requests, with nothing newer;
 - **not sure**, kept until someone decides: files, web pages and agent reports read long ago. `ask Haiku` sends the small model a short excerpt of each and your latest prompts, not the conversation; when it is not sure either, the item stays.
 

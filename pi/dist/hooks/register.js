@@ -749,7 +749,11 @@ export const register = (on, options) => {
                             smart.picks.set(e.id, !keeps(e));
                             redraw($);
                         },
-                        item: e => go('item', e.id),
+                        item: e => {
+                            go('item', e.id);
+                            if (messages)
+                                void summarize($, e, messages, again);
+                        },
                         ask: () => void (plan && messages && askDoubts($, plan, messages, again)),
                         write: () => {
                             if (!plan)
@@ -763,7 +767,6 @@ export const register = (on, options) => {
                             smart.note = '';
                             redraw($);
                         },
-                        summarize: e => void (messages && summarize($, e, messages, again)),
                         open: x => void (t && messages && show(t, partAt(messages, x.message), x)),
                         again: () => void fillPrompt($, againText(smart.after?.checks.filter(c => !c.isFound) ?? [])),
                         close: () => {
